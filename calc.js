@@ -1,0 +1,91 @@
+/* StructuMate – fonctions de calcul (valeurs indicatives) */
+(function (root) {
+  // Proportions courantes pour 1 m3 de béton : ~400 L de sable, ~800 L de gravier,
+  // rapport eau/ciment ~0,5. Valeurs indicatives à ajuster selon les granulats.
+  var SAND_PER_M3 = 0.4;   // m3
+  var GRAVEL_PER_M3 = 0.8; // m3
+  var WATER_CEMENT = 0.5;  // L d'eau par kg de ciment
+
+  function positive(values) {
+    return values.every(function (v) { return typeof v === "number" && isFinite(v) && v > 0; });
+  }
+
+  function concrete(p) {
+    // p: length, width, thick, count, dosage, waste(%), bag
+    if (!positive([p.length, p.width, p.thick, p.count, p.dosage, p.bag]) || !(p.waste >= 0)) return null;
+    var volume = p.length * p.width * p.thick * p.count * (1 + p.waste / 100);
+    var cement = volume * p.dosage;
+    return {
+      volume: volume,
+      cement: cement,
+      bags: Math.ceil(cement / p.bag),
+      sand: volume * SAND_PER_M3,
+      gravel: volume * GRAVEL_PER_M3,
+      water: cement * WATER_CEMENT
+    };
+  }
+
+  // Blocs : dimensions en m (longueur, hauteur, épaisseur)
+  var BLOCKS = {
+    p10: { l: 0.40, h: 0.20, t: 0.10, label: "Parpaing 10×20×40" },
+    p15: { l: 0.40, h: 0.20, t: 0.15, label: "Parpaing 15×20×40" },
+    p20: { l: 0.40, h: 0.20, t: 0.20, label: "Parpaing 20×20×40" },
+    b10: { l: 0.22, h: 0.105, t: 0.10, label: "Brique pleine 10,5×22" }
+  };
+
+  function masonry(p) {
+    // p: wallLen, wallH, openings, block (key), joint (cm), waste (%)
+    var b = BLOCKS[p.block];
+    if (!b || !positive([p.wallLen, p.wallH]) || !(p.openings >= 0) || !(p.joint >= 0) || !(p.waste >= 0)) return null;
+    var area = p.wallLen * p.wallH - p.openings;
+    if (!(area > 0)) return null;
+    var j = p.joint / 100;
+    var perM2 = 1 / ((b.l + j) * (b.h + j));
+    var blocks = Math.ceil(area * perM2 * (1 + p.waste / 100));
+    // mortier : joint horizontal + joint vertical par bloc, sur l'épaisseur du bloc
+    var mortarPerBlock = (b.l + b.h) * j * b.t;
+    var mortar = area * perM2 * mortarPerBlock * (1 + p.waste / 100);
+    return {
+      area: area,
+      blocks: blocks,
+      mortar: mortar,
+      mortarCement: mortar * 350
+    };
+  }
+
+  function steel(p) {
+    // p: diameter (mm), length (m), count
+    if (!positive([p.diameter, p.length, p.count])) return null;
+    var unit = 0.00617 * p.diameter * p.diameter; // kg/m (densité 7850 kg/m3)
+    var totalLen = p.length * p.count;
+    var bars12;
+    if (p.length <= 12) {
+      var perBar = Math.floor(12 / p.length);
+      bars12 = Math.ceil(p.count / perBar);
+    } else {
+      bars12 = Math.ceil(totalLen / 12);
+    }
+    return { unit: unit, totalLen: totalLen, total: unit * totalLen, bars12: bars12 };
+  }
+
+  function geometry(p) {
+    // p: shape ('rect'|'circle'), length, width, diameter, height
+    var surface;
+    if (p.shape === "rect") {
+      if (!positive([p.length, p.width])) return null;
+      surface = p.length * p.width;
+    } else if (p.shape === "circle") {
+      if (!positive([p.diameter])) return null;
+      surface = Math.PI * p.diameter * p.diameter / 4;
+    } else {
+      return null;
+    }
+    var result = { surface: surface, volume: null };
+    if (p.height > 0) result.volume = surface * p.height;
+    return result;
+  }
+
+  var api = { concrete: concrete, masonry: masonry, steel: steel, geometry: geometry, BLOCKS: BLOCKS };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  root.SMCalc = api;
+})(typeof window !== "undefined" ? window : globalThis);

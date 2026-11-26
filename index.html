@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>StructuMate</title>
+  <meta name="description" content="StructuMate – construction calculators and civil engineering services paid in Pi.">
+  <link rel="icon" href="/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="https://sdk.minepi.com/pi-sdk.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a href="#/" class="brand">
+      <img src="/logo.svg" alt="" width="34" height="34">
+      <span>StructuMate</span>
+    </a>
+    <div class="top-actions">
+      <button id="langBtn" class="btn-ghost" type="button">EN</button>
+      <button id="loginBtn" class="btn-primary small" type="button"></button>
+    </div>
+  </header>
+
+  <nav class="tabs" id="tabs"></nav>
+
+  <main id="view" class="container"></main>
+
+  <footer class="footer" id="footer"></footer>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="/i18n.js"></script>
+  <script src="/calc.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
