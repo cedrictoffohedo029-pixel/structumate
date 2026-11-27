@@ -1,4 +1,4 @@
-/* StructuMate – application (version 1) */
+/* StructuMate – application (version 2) */
 (function () {
   "use strict";
 
@@ -59,11 +59,15 @@
     piReady = false;
   }
 
-  var user = null; // { uid, username }
+  var user = null; // { uid, username, admin }
+  var accessToken = null;
+  var pendingIncomplete = [];
+  var loginPromise = null;
+  var MAX_FILE = 25 * 1024 * 1024;
 
   function onIncompletePaymentFound(payment) {
-    // Les paiements arriveront dans la version 2 de StructuMate.
-    if (window.console) console.log("Incomplete payment found", payment && payment.identifier);
+    // Traité juste après la connexion (il faut le jeton d'accès)
+    pendingIncomplete.push(payment);
   }
 
   function withTimeout(promise, ms) {
@@ -73,37 +77,67 @@
     ]);
   }
 
+  function api(action, params) {
+    var body = Object.assign({ action: action, accessToken: accessToken }, params || {});
+    return fetch("/api/rpc", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) {
+          var e = new Error(j.error || "error");
+          e.code = j.error || "error";
+          throw e;
+        }
+        return j.data;
+      });
+    });
+  }
+
+  function apiError(e) {
+    var code = (e && e.code) || "generic";
+    var msg = t("err_" + code);
+    if (msg === "err_" + code) msg = t("err_generic");
+    toast(msg);
+  }
+
   function login() {
     if (user) return Promise.resolve(user);
+    if (loginPromise) return loginPromise;
     if (!piReady) {
       toast(t("login_fail"));
       return Promise.reject(new Error("no-sdk"));
     }
     var btn = document.getElementById("loginBtn");
     btn.disabled = true;
-    return withTimeout(window.Pi.authenticate(["username", "payments"], onIncompletePaymentFound), 60000)
+    loginPromise = withTimeout(window.Pi.authenticate(["username", "payments"], onIncompletePaymentFound), 60000)
       .then(function (auth) {
-        return fetch("/api/me", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ accessToken: auth.accessToken })
-        });
-      })
-      .then(function (r) {
-        if (!r.ok) throw new Error("verify");
-        return r.json();
+        accessToken = auth.accessToken;
+        return api("me");
       })
       .then(function (me) {
-        user = { uid: me.uid, username: me.username };
-        renderLogin();
+        user = me;
         toast(t("login_ok", { u: user.username }));
-        return user;
+        var list = pendingIncomplete.splice(0);
+        return Promise.all(list.map(function (pay) {
+          return api("payIncomplete", { payment: pay }).catch(function () { return null; });
+        })).then(function () {
+          if (list.length) toast(t("pay_recovered"));
+          render();
+          return user;
+        });
       })
       .catch(function (err) {
+        accessToken = null;
         toast(t("login_fail"));
         throw err;
       })
-      .finally(function () { btn.disabled = false; });
+      .finally(function () {
+        btn.disabled = false;
+        loginPromise = null;
+      });
+    return loginPromise;
   }
 
   function renderLogin() {
@@ -121,45 +155,92 @@
     { id: "ot", icon: "💧", sw: "Epanet · AutoCAD · MS Project" }
   ];
 
-  // ---------- Vues ----------
-  var ROUTES = [
-    { path: "/", key: "nav_home", render: viewHome },
-    { path: "/calc", key: "nav_calc", render: viewCalc },
-    { path: "/services", key: "nav_services", render: viewServices },
-    { path: "/expert", key: "nav_expert", render: viewExpert },
-    { path: "/partner", key: "nav_partner", render: viewPartner }
-  ];
-  var HIDDEN_ROUTES = [
-    { path: "/privacy", render: viewLegal("privacy") },
-    { path: "/terms", render: viewLegal("terms") }
-  ];
+  function serviceName(id) {
+    return t("s_" + id + "_t");
+  }
+
+  // ---------- Navigation ----------
+  function navRoutes() {
+    var r = [
+      { path: "/", key: "nav_home" },
+      { path: "/calc", key: "nav_calc" },
+      { path: "/services", key: "nav_services" },
+      { path: "/my", key: "nav_my" },
+      { path: "/expert", key: "nav_expert" },
+      { path: "/partner", key: "nav_partner" }
+    ];
+    if (user && user.admin) r.push({ path: "/admin", key: "nav_admin" });
+    return r;
+  }
 
   function currentPath() {
     var h = window.location.hash.replace(/^#/, "");
     return h || "/";
   }
 
+  function resolve(path) {
+    var parts = path.split("/").filter(Boolean);
+    switch (parts[0]) {
+      case "calc": return { tab: "/calc", render: viewCalc };
+      case "services": return { tab: "/services", render: viewServices };
+      case "request": return { tab: "/services", render: function (el) { viewRequestForm(el, parts[1]); } };
+      case "my": return { tab: "/my", render: viewMy };
+      case "req": return { tab: "/my", render: function (el) { viewRequest(el, parts[1]); } };
+      case "expert": return { tab: "/expert", render: viewExpert };
+      case "partner": return { tab: "/partner", render: viewPartner };
+      case "admin": return { tab: "/admin", render: viewAdmin };
+      case "privacy": return { tab: "", render: viewLegal("privacy") };
+      case "terms": return { tab: "", render: viewLegal("terms") };
+      default: return { tab: "/", render: viewHome };
+    }
+  }
+
   function render() {
-    var path = currentPath();
-    var route = ROUTES.concat(HIDDEN_ROUTES).filter(function (r) { return r.path === path; })[0] || ROUTES[0];
+    var route = resolve(currentPath());
 
     document.documentElement.lang = lang;
     document.getElementById("langBtn").textContent = lang === "fr" ? "EN" : "FR";
     renderLogin();
 
-    document.getElementById("tabs").innerHTML = ROUTES.map(function (r) {
-      return '<a href="#' + r.path + '"' + (r.path === route.path ? ' class="active"' : "") + ">" + esc(t(r.key)) + "</a>";
+    document.getElementById("tabs").innerHTML = navRoutes().map(function (r) {
+      return '<a href="#' + r.path + '"' + (r.path === route.tab ? ' class="active"' : "") + ">" + esc(t(r.key)) + "</a>";
     }).join("");
 
+    // Nouveau conteneur à chaque rendu : les réponses tardives d'une ancienne page n'écrivent plus à l'écran
     var view = document.getElementById("view");
     view.innerHTML = "";
-    route.render(view);
+    var el = document.createElement("div");
+    view.appendChild(el);
+    route.render(el);
 
     document.getElementById("footer").innerHTML =
       "<div>" + esc(t("footer_text")) + "</div>" +
       '<div><a href="#/privacy">' + esc(t("footer_privacy")) + '</a>·<a href="#/terms">' + esc(t("footer_terms")) + "</a></div>";
 
     window.scrollTo(0, 0);
+  }
+
+  function needLogin(el) {
+    if (user) return false;
+    el.innerHTML =
+      '<div class="card"><div class="icon">🔐</div><p>' + esc(t("login_needed")) + "</p>" +
+      '<button class="btn-primary" type="button" data-login>' + esc(t("login")) + "</button></div>";
+    el.querySelector("[data-login]").onclick = function () { login().catch(function () {}); };
+    return true;
+  }
+
+  function loading(el) {
+    el.innerHTML = '<p class="lead">' + esc(t("loading")) + "</p>";
+  }
+
+  function fmtDate(s) {
+    try {
+      return new Date(s).toLocaleDateString(lang === "fr" ? "fr-FR" : "en-US", { year: "numeric", month: "short", day: "numeric" });
+    } catch (e) { return ""; }
+  }
+
+  function statusBadge(s) {
+    return '<span class="badge st-' + esc(s) + '">' + esc(t("st_" + s)) + "</span>";
   }
 
   function viewHome(el) {
@@ -339,7 +420,7 @@
 
     Array.prototype.forEach.call(el.querySelectorAll("[data-quote]"), function (b) {
       b.onclick = function () {
-        login().then(function () { toast(t("soon_orders")); }).catch(function () {});
+        window.location.hash = "#/request/" + b.getAttribute("data-quote");
       };
     });
   }
@@ -365,7 +446,18 @@
       "</div>" +
       '<div class="card" style="margin-top:14px"><h3>🛠️ ' + esc(t("expert_tools")) + "</h3><p>" +
         tools.map(function (x) { return '<span class="badge">' + esc(x) + "</span>"; }).join(" ") +
-      "</p></div>";
+      "</p></div>" +
+      '<div id="revBox"></div>';
+    var revBox = el.querySelector("#revBox");
+    api("reviews").then(function (list) {
+      if (!list || !list.length) return;
+      var avg = list.reduce(function (s, r) { return s + r.rating; }, 0) / list.length;
+      revBox.innerHTML = '<div class="card" style="margin-top:14px"><h3>⭐ ' + esc(t("reviews_title")) + " – " + esc(fmt(avg, 1)) + "/5 (" + list.length + ")</h3>" +
+        list.map(function (r) {
+          return '<div class="review"><div>' + stars(r.rating) + ' <span class="small">' + esc(r.user) + " · " + esc(fmtDate(r.created_at)) + "</span></div>" +
+            (r.comment ? '<p class="pre">' + esc(r.comment) + "</p>" : "") + "</div>";
+        }).join("") + "</div>";
+    }).catch(function () { /* avis facultatifs */ });
   }
 
   // ----- Partenariats -----
@@ -373,11 +465,393 @@
     el.innerHTML =
       "<h1>" + esc(t("partner_title")) + "</h1>" +
       '<p class="lead">' + esc(t("partner_lead")) + "</p>" +
-      '<div class="card"><ul>' + t("partner_l").map(function (i) { return "<li>" + esc(i) + "</li>"; }).join("") + "</ul>" +
-      '<button class="btn-primary" id="pGo" type="button">' + esc(t("partner_cta")) + "</button></div>";
-    document.getElementById("pGo").onclick = function () {
-      login().then(function () { toast(t("soon_partner")); }).catch(function () {});
+      '<div class="card"><ul>' + t("partner_l").map(function (i) { return "<li>" + esc(i) + "</li>"; }).join("") + "</ul></div>" +
+      '<div id="pForm" style="margin-top:14px"></div>';
+    var box = el.querySelector("#pForm");
+    if (needLogin(box)) return;
+    box.innerHTML =
+      '<div class="card"><h2>' + esc(t("partner_cta")) + "</h2>" +
+      '<label for="pOrg">' + esc(t("f_org")) + '<input id="pOrg" maxlength="120"></label>' +
+      '<label for="pProj">' + esc(t("f_project")) + '<input id="pProj" maxlength="200"></label>' +
+      '<label for="pMsg">' + esc(t("f_message")) + '<textarea id="pMsg" rows="5" maxlength="3000"></textarea></label>' +
+      '<p class="small">' + esc(t("privacy_hint")) + "</p>" +
+      '<button class="btn-primary" id="pGo" type="button">' + esc(t("send")) + "</button></div>";
+    el.querySelector("#pGo").onclick = function () {
+      var btn = this;
+      var project = el.querySelector("#pProj").value.trim();
+      var message = el.querySelector("#pMsg").value.trim();
+      if (!project || !message) return toast(t("err_missing_field"));
+      btn.disabled = true;
+      api("createPartner", { organization: el.querySelector("#pOrg").value, project: project, message: message })
+        .then(function () {
+          toast(t("partner_sent"));
+          el.querySelector("#pOrg").value = "";
+          el.querySelector("#pProj").value = "";
+          el.querySelector("#pMsg").value = "";
+        })
+        .catch(apiError)
+        .finally(function () { btn.disabled = false; });
     };
+  }
+
+  // ----- Fichiers -----
+  function uploadFile(requestId, file, kind) {
+    if (file.size > MAX_FILE) return Promise.reject({ code: "file_too_large" });
+    return api("uploadUrl", { requestId: requestId, name: file.name, size: file.size, kind: kind })
+      .then(function (u) {
+        var fd = new FormData();
+        fd.append("cacheControl", "3600");
+        fd.append("", file);
+        return fetch(u.uploadUrl, { method: "PUT", body: fd, headers: { "x-upsert": "false" } }).then(function (r) {
+          if (!r.ok) throw { code: "upload_failed" };
+          return api("addFile", { requestId: requestId, path: u.path, name: file.name, size: file.size, kind: kind });
+        });
+      });
+  }
+
+  function uploadAll(requestId, files, kind, statusEl) {
+    var list = Array.prototype.slice.call(files || []);
+    var i = 0;
+    function next() {
+      if (i >= list.length) return Promise.resolve();
+      var f = list[i++];
+      if (statusEl) statusEl.textContent = t("uploading", { n: i, total: list.length, name: f.name });
+      return uploadFile(requestId, f, kind).then(next);
+    }
+    return next();
+  }
+
+  function download(fileId) {
+    api("downloadUrl", { fileId: fileId })
+      .then(function (d) { window.location.href = d.url; })
+      .catch(apiError);
+  }
+
+  function fileSize(n) {
+    if (n > 1024 * 1024) return fmt(n / 1024 / 1024, 1) + " Mo";
+    return fmt(Math.max(1, Math.round(n / 1024)), 0) + " Ko";
+  }
+
+  // ----- Formulaire de demande de devis -----
+  function viewRequestForm(el, svc) {
+    if (!SERVICES.some(function (s) { return s.id === svc; })) {
+      window.location.hash = "#/services";
+      return;
+    }
+    el.innerHTML =
+      "<h1>" + esc(t("req_title")) + "</h1>" +
+      '<p class="lead">' + esc(serviceName(svc)) + "</p>" +
+      '<div id="rBox"></div>';
+    var box = el.querySelector("#rBox");
+    if (needLogin(box)) return;
+    box.innerHTML =
+      '<div class="card">' +
+      '<label for="rTitle">' + esc(t("f_req_title")) + '<input id="rTitle" maxlength="120" placeholder="' + esc(t("f_req_title_ph")) + '"></label>' +
+      '<label for="rDesc">' + esc(t("f_req_desc")) + '<textarea id="rDesc" rows="7" maxlength="4000" placeholder="' + esc(t("f_req_desc_ph")) + '"></textarea></label>' +
+      '<label for="rLoc">' + esc(t("f_location")) + '<input id="rLoc" maxlength="120" placeholder="' + esc(t("f_location_ph")) + '"></label>' +
+      '<label for="rFiles">' + esc(t("f_files")) + '<input id="rFiles" type="file" multiple></label>' +
+      '<p class="small">' + esc(t("files_hint")) + "</p>" +
+      '<p class="small">' + esc(t("privacy_hint")) + "</p>" +
+      '<button class="btn-primary" id="rGo" type="button">' + esc(t("req_send")) + '</button> <span class="small" id="rStatus"></span>' +
+      "</div>";
+    el.querySelector("#rGo").onclick = function () {
+      var btn = this;
+      var title = el.querySelector("#rTitle").value.trim();
+      var desc = el.querySelector("#rDesc").value.trim();
+      if (!title || !desc) return toast(t("err_missing_field"));
+      var files = el.querySelector("#rFiles").files;
+      var status = el.querySelector("#rStatus");
+      btn.disabled = true;
+      var created;
+      api("createRequest", { service: svc, title: title, description: desc, location: el.querySelector("#rLoc").value })
+        .then(function (req) {
+          created = req;
+          return uploadAll(req.id, files, "client", status);
+        })
+        .then(function () {
+          toast(t("req_sent"));
+          window.location.hash = "#/req/" + created.id;
+        })
+        .catch(function (e) {
+          apiError(e);
+          if (created) window.location.hash = "#/req/" + created.id;
+        })
+        .finally(function () { btn.disabled = false; });
+    };
+  }
+
+  // ----- Mes demandes -----
+  function requestCard(r, showUser) {
+    return '<a class="card req-card" href="#/req/' + esc(r.id) + '">' +
+      '<div class="req-head"><strong>' + esc(r.title) + "</strong>" + statusBadge(r.status) + "</div>" +
+      '<div class="small">' + esc(serviceName(r.service)) + " · " + esc(fmtDate(r.created_at)) +
+      (showUser ? " · @" + esc(r.username) : "") +
+      (r.quote_amount ? " · " + esc(fmt(r.quote_amount)) + " π" : "") + "</div></a>";
+  }
+
+  function viewMy(el) {
+    el.innerHTML = "<h1>" + esc(t("my_title")) + '</h1><div id="mBox"></div>';
+    var box = el.querySelector("#mBox");
+    if (needLogin(box)) return;
+    loading(box);
+    api("myRequests").then(function (list) {
+      if (!list.length) {
+        box.innerHTML = '<div class="card"><p>' + esc(t("my_empty")) + '</p><a class="btn-primary" style="display:inline-block;text-decoration:none" href="#/services">' + esc(t("hero_cta_services")) + "</a></div>";
+        return;
+      }
+      box.innerHTML = '<div class="calc-list">' + list.map(function (r) { return requestCard(r, false); }).join("") + "</div>";
+    }).catch(function (e) { apiError(e); box.innerHTML = ""; });
+  }
+
+  // ----- Paiement Pi -----
+  function pay(req, kind) {
+    var amount = kind === "deposit" ? req.deposit_amount : req.balance_amount;
+    if (!(amount > 0)) return;
+    return new Promise(function (resolve) {
+      try {
+        window.Pi.createPayment({
+          amount: amount,
+          memo: "StructuMate - " + t("pay_memo_" + kind) + " - " + req.title.slice(0, 40),
+          metadata: { requestId: req.id, kind: kind }
+        }, {
+          onReadyForServerApproval: function (paymentId) {
+            api("payApprove", { paymentId: paymentId }).catch(apiError);
+          },
+          onReadyForServerCompletion: function (paymentId, txid) {
+            api("payComplete", { paymentId: paymentId, txid: txid })
+              .then(function () { toast(t("pay_done")); render(); })
+              .catch(apiError)
+              .finally(resolve);
+          },
+          onCancel: function () { toast(t("pay_cancelled")); resolve(); },
+          onError: function () { toast(t("pay_error")); resolve(); }
+        });
+      } catch (e) {
+        toast(t("pay_error"));
+        resolve();
+      }
+    });
+  }
+
+  // ----- Détail d'une demande -----
+  function viewRequest(el, id) {
+    el.innerHTML = '<div id="dBox"></div>';
+    var box = el.querySelector("#dBox");
+    if (needLogin(box)) return;
+    loading(box);
+    api("getRequest", { id: id }).then(function (d) {
+      renderRequest(box, d);
+    }).catch(function (e) {
+      apiError(e);
+      box.innerHTML = '<p><a href="#/my">← ' + esc(t("nav_my")) + "</a></p>";
+    });
+  }
+
+  function renderRequest(box, d) {
+    var r = d.request;
+    var clientFiles = d.files.filter(function (f) { return f.kind === "client"; });
+    var deliverables = d.files.filter(function (f) { return f.kind === "deliverable"; });
+    var unlocked = r.status === "completed" || d.isAdmin;
+    var html = "";
+
+    html += '<p><a href="' + (d.isAdmin && !d.isOwner ? "#/admin" : "#/my") + '">← ' + esc(t(d.isAdmin && !d.isOwner ? "nav_admin" : "nav_my")) + "</a></p>";
+    html += "<h1>" + esc(r.title) + "</h1>";
+    html += '<p class="lead">' + esc(serviceName(r.service)) +
+      (r.location ? " · 📍 " + esc(r.location) : "") + " · " + esc(fmtDate(r.created_at)) +
+      (d.isAdmin ? " · @" + esc(r.username) : "") + "</p>";
+    html += '<div class="card"><div class="req-head">' + statusBadge(r.status) + "</div><p>" + esc(t("st_" + r.status + "_help")) + "</p></div>";
+
+    html += '<div class="card" style="margin-top:14px"><h3>' + esc(t("d_description")) + '</h3><p class="pre">' + esc(r.description) + "</p></div>";
+
+    if (r.quote_amount) {
+      html += '<div class="card" style="margin-top:14px"><h3>💳 ' + esc(t("d_quote")) + "</h3>" +
+        resultTable([
+          [t("d_total"), fmt(r.quote_amount) + " π"],
+          [t("d_deposit", { p: r.deposit_pct }), fmt(r.deposit_amount) + " π"],
+          [t("d_balance"), fmt(r.balance_amount) + " π"]
+        ]).replace("<table>", '<table class="plain">') +
+        (r.quote_note ? '<p class="pre">' + esc(r.quote_note) + "</p>" : "");
+      if (d.isOwner && r.status === "quoted") {
+        html += '<button class="btn-primary" type="button" data-pay="deposit">' + esc(t("pay_deposit", { a: fmt(r.deposit_amount) })) + "</button>";
+      }
+      if (d.isOwner && r.status === "delivered") {
+        html += '<button class="btn-primary" type="button" data-pay="balance">' + esc(t("pay_balance", { a: fmt(r.balance_amount) })) + "</button>";
+      }
+      html += "</div>";
+    }
+
+    // Fichiers
+    html += '<div class="card" style="margin-top:14px"><h3>📎 ' + esc(t("d_files")) + "</h3>";
+    html += clientFiles.length
+      ? "<ul>" + clientFiles.map(function (f) {
+          return '<li><a href="#" data-dl="' + esc(f.id) + '">' + esc(f.name) + "</a> <span class=\"small\">(" + esc(fileSize(f.size)) + ")</span></li>";
+        }).join("") + "</ul>"
+      : '<p class="small">' + esc(t("d_no_files")) + "</p>";
+    if (d.isOwner && ["new", "quoted", "deposit_paid"].indexOf(r.status) !== -1) {
+      html += '<label for="addFiles">' + esc(t("f_add_files")) + '<input id="addFiles" type="file" multiple></label>' +
+        '<button class="btn-secondary small" type="button" id="addGo">' + esc(t("upload")) + '</button> <span class="small" id="addStatus"></span>';
+    }
+    html += "</div>";
+
+    html += '<div class="card" style="margin-top:14px"><h3>📐 ' + esc(t("d_deliverables")) + "</h3>";
+    if (!deliverables.length) {
+      html += '<p class="small">' + esc(t("d_no_deliverables")) + "</p>";
+    } else if (unlocked) {
+      html += "<ul>" + deliverables.map(function (f) {
+        return '<li><a href="#" data-dl="' + esc(f.id) + '">' + esc(f.name) + "</a> <span class=\"small\">(" + esc(fileSize(f.size)) + ")</span></li>";
+      }).join("") + "</ul>";
+    } else {
+      html += "<p>🔒 " + esc(t("d_locked", { n: deliverables.length })) + "</p>";
+    }
+    html += "</div>";
+
+    // Paiements
+    if (d.payments.length) {
+      html += '<div class="card" style="margin-top:14px"><h3>🧾 ' + esc(t("d_payments")) + "</h3><ul>" +
+        d.payments.map(function (p) {
+          return "<li>" + esc(t("pay_memo_" + p.kind)) + " – " + esc(fmt(p.amount)) + " π – " + esc(t("pst_" + p.status)) +
+            (p.txid ? ' <span class="small">(tx ' + esc(p.txid.slice(0, 10)) + "…)</span>" : "") + "</li>";
+        }).join("") + "</ul></div>";
+    }
+
+    // Avis
+    if (d.review) {
+      html += '<div class="card" style="margin-top:14px"><h3>⭐ ' + esc(t("d_review")) + "</h3><p>" + stars(d.review.rating) + "</p>" +
+        (d.review.comment ? '<p class="pre">' + esc(d.review.comment) + "</p>" : "") + "</div>";
+    } else if (d.isOwner && r.status === "completed") {
+      html += '<div class="card" style="margin-top:14px"><h3>⭐ ' + esc(t("d_review_ask")) + "</h3>" +
+        '<label for="rvRating">' + esc(t("f_rating")) + '<select id="rvRating"><option value="5">★★★★★</option><option value="4">★★★★</option><option value="3">★★★</option><option value="2">★★</option><option value="1">★</option></select></label>' +
+        '<label for="rvComment">' + esc(t("f_comment")) + '<textarea id="rvComment" rows="3" maxlength="1000"></textarea></label>' +
+        '<button class="btn-primary small" type="button" id="rvGo">' + esc(t("send")) + "</button></div>";
+    }
+
+    // Espace ingénieur
+    if (d.isAdmin) {
+      html += '<div class="card admin" style="margin-top:14px"><h3>🛠️ ' + esc(t("adm_actions")) + "</h3>";
+      if (["new", "quoted"].indexOf(r.status) !== -1) {
+        html += '<div class="form-row">' +
+          '<label for="qAmount">' + esc(t("f_quote_amount")) + '<input id="qAmount" type="number" min="0" step="0.01" inputmode="decimal" value="' + esc(r.quote_amount || "") + '"></label>' +
+          '<label for="qPct">' + esc(t("f_deposit_pct")) + '<input id="qPct" type="number" min="10" max="100" step="5" value="' + esc(r.deposit_pct) + '"></label>' +
+          "</div>" +
+          '<label for="qNote">' + esc(t("f_quote_note")) + '<textarea id="qNote" rows="4" maxlength="3000">' + esc(r.quote_note || "") + "</textarea></label>" +
+          '<button class="btn-primary small" type="button" id="qGo">' + esc(t("adm_send_quote")) + "</button> " +
+          '<button class="btn-secondary small" type="button" id="cGo2">' + esc(t("adm_cancel")) + "</button>";
+      }
+      if (["deposit_paid", "delivered"].indexOf(r.status) !== -1) {
+        html += '<label for="dlvFiles">' + esc(t("f_deliverables")) + '<input id="dlvFiles" type="file" multiple></label>' +
+          '<button class="btn-secondary small" type="button" id="dlvGo">' + esc(t("upload")) + '</button> <span class="small" id="dlvStatus"></span>';
+      }
+      if (r.status === "deposit_paid") {
+        html += '<p><button class="btn-primary small" type="button" id="markGo">' + esc(t("adm_mark_delivered")) + "</button></p>";
+      }
+      if (["completed", "cancelled"].indexOf(r.status) !== -1) {
+        html += '<p class="small">' + esc(t("adm_nothing")) + "</p>";
+      }
+      html += "</div>";
+    }
+
+    box.innerHTML = html;
+
+    // ----- événements -----
+    Array.prototype.forEach.call(box.querySelectorAll("[data-dl]"), function (a) {
+      a.onclick = function (ev) { ev.preventDefault(); download(a.getAttribute("data-dl")); };
+    });
+    Array.prototype.forEach.call(box.querySelectorAll("[data-pay]"), function (b) {
+      b.onclick = function () {
+        b.disabled = true;
+        Promise.resolve(pay(r, b.getAttribute("data-pay"))).finally(function () { b.disabled = false; });
+      };
+    });
+    function bindUpload(btnId, inputId, statusId, kind) {
+      var b = box.querySelector("#" + btnId);
+      if (!b) return;
+      b.onclick = function () {
+        var files = box.querySelector("#" + inputId).files;
+        if (!files || !files.length) return toast(t("err_no_file"));
+        b.disabled = true;
+        uploadAll(r.id, files, kind, box.querySelector("#" + statusId))
+          .then(function () { toast(t("upload_done")); render(); })
+          .catch(apiError)
+          .finally(function () { b.disabled = false; });
+      };
+    }
+    bindUpload("addGo", "addFiles", "addStatus", "client");
+    bindUpload("dlvGo", "dlvFiles", "dlvStatus", "deliverable");
+
+    var rv = box.querySelector("#rvGo");
+    if (rv) rv.onclick = function () {
+      rv.disabled = true;
+      api("addReview", { requestId: r.id, rating: Number(box.querySelector("#rvRating").value), comment: box.querySelector("#rvComment").value })
+        .then(function () { toast(t("review_thanks")); render(); })
+        .catch(apiError)
+        .finally(function () { rv.disabled = false; });
+    };
+    var qGo = box.querySelector("#qGo");
+    if (qGo) qGo.onclick = function () {
+      var amount = Number(String(box.querySelector("#qAmount").value).replace(",", "."));
+      var pct = Number(box.querySelector("#qPct").value);
+      if (!(amount > 0)) return toast(t("err_invalid_amount"));
+      qGo.disabled = true;
+      api("adminQuote", { id: r.id, amount: amount, depositPct: pct, note: box.querySelector("#qNote").value })
+        .then(function () { toast(t("adm_quote_sent")); render(); })
+        .catch(apiError)
+        .finally(function () { qGo.disabled = false; });
+    };
+    var cGo = box.querySelector("#cGo2");
+    if (cGo) cGo.onclick = function () {
+      if (!window.confirm || !window.confirm(t("adm_cancel_confirm"))) return;
+      api("adminCancel", { id: r.id }).then(function () { render(); }).catch(apiError);
+    };
+    var mGo = box.querySelector("#markGo");
+    if (mGo) mGo.onclick = function () {
+      mGo.disabled = true;
+      api("adminDeliver", { id: r.id })
+        .then(function () { toast(t("adm_delivered")); render(); })
+        .catch(apiError)
+        .finally(function () { mGo.disabled = false; });
+    };
+  }
+
+  function stars(n) {
+    return '<span class="stars">' + "★★★★★".slice(0, n) + '<span class="off">' + "★★★★★".slice(0, 5 - n) + "</span></span>";
+  }
+
+  // ----- Espace ingénieur -----
+  function viewAdmin(el) {
+    el.innerHTML = "<h1>" + esc(t("adm_title")) + '</h1><div id="aBox"></div>';
+    var box = el.querySelector("#aBox");
+    if (needLogin(box)) return;
+    if (!user.admin) { window.location.hash = "#/"; return; }
+    loading(box);
+    Promise.all([api("adminList"), api("adminPartners")]).then(function (res) {
+      var list = res[0];
+      var partners = res[1];
+      var statuses = ["all", "new", "quoted", "deposit_paid", "delivered", "completed", "cancelled"];
+      box.innerHTML =
+        '<label for="aFilter">' + esc(t("adm_filter")) + '<select id="aFilter">' +
+        statuses.map(function (s) {
+          var count = s === "all" ? list.length : list.filter(function (r) { return r.status === s; }).length;
+          return '<option value="' + s + '">' + esc(s === "all" ? t("adm_all") : t("st_" + s)) + " (" + count + ")</option>";
+        }).join("") + "</select></label>" +
+        '<div class="calc-list" id="aList" style="margin-top:12px"></div>' +
+        "<h2 style=\"margin-top:24px\">🤝 " + esc(t("adm_partners")) + "</h2>" +
+        (partners.length
+          ? '<div class="calc-list">' + partners.map(function (p) {
+              return '<div class="card"><div class="req-head"><strong>' + esc(p.project) + "</strong><span class=\"small\">" + esc(fmtDate(p.created_at)) + "</span></div>" +
+                '<div class="small">@' + esc(p.username) + (p.organization ? " · " + esc(p.organization) : "") + "</div>" +
+                '<p class="pre">' + esc(p.message) + "</p></div>";
+            }).join("") + "</div>"
+          : '<p class="small">' + esc(t("adm_no_partners")) + "</p>");
+      function show() {
+        var f = box.querySelector("#aFilter").value;
+        var items = list.filter(function (r) { return f === "all" || r.status === f; });
+        box.querySelector("#aList").innerHTML = items.length
+          ? items.map(function (r) { return requestCard(r, true); }).join("")
+          : '<p class="small">' + esc(t("adm_empty")) + "</p>";
+      }
+      box.querySelector("#aFilter").onchange = show;
+      show();
+    }).catch(function (e) { apiError(e); box.innerHTML = ""; });
   }
 
   // ----- Pages légales -----
