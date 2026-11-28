@@ -671,10 +671,14 @@
           [t("d_balance"), fmt(r.balance_amount) + " π"]
         ]).replace("<table>", '<table class="plain">') +
         (r.quote_note ? '<p class="pre">' + esc(r.quote_note) + "</p>" : "");
-      if (d.isOwner && r.status === "quoted") {
+      var payOk = !user || user.paymentsEnabled !== false;
+      if (!payOk && d.isOwner && (r.status === "quoted" || r.status === "delivered")) {
+        html += '<div class="notice">⏳ ' + esc(t("pay_soon")) + "</div>";
+      }
+      if (payOk && d.isOwner && r.status === "quoted") {
         html += '<button class="btn-primary" type="button" data-pay="deposit">' + esc(t("pay_deposit", { a: fmt(r.deposit_amount) })) + "</button>";
       }
-      if (d.isOwner && r.status === "delivered") {
+      if (payOk && d.isOwner && r.status === "delivered") {
         html += '<button class="btn-primary" type="button" data-pay="balance">' + esc(t("pay_balance", { a: fmt(r.balance_amount) })) + "</button>";
       }
       html += "</div>";

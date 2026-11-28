@@ -93,6 +93,12 @@ async function piUser(accessToken) {
   if (!me || !me.uid) throw httpErr(401, "invalid_token");
   return { uid: String(me.uid), username: String(me.username || "") };
 }
+function paymentsEnabled() {
+  // Sécurité : les paiements sont BLOQUÉS par défaut. Ils ne sont ouverts que si
+  // PAYMENTS_ENABLED vaut exactement "true" dans Vercel. Sans approbation du serveur,
+  // aucune transaction Pi ne peut avoir lieu.
+  return String(process.env.PAYMENTS_ENABLED || "").trim().toLowerCase() === "true";
+}
 function isAdmin(u) {
   const a = (process.env.ADMIN_USERNAME || "").replace(/^@/, "").trim().toLowerCase();
   return !!a && u.username.toLowerCase() === a;
@@ -182,7 +188,7 @@ const actions = {
   },
 
   async me(user) {
-    return { uid: user.uid, username: user.username, admin: isAdmin(user) };
+    return { uid: user.uid, username: user.username, admin: isAdmin(user), paymentsEnabled: paymentsEnabled() };
   },
 
   async createRequest(user, p) {
@@ -300,6 +306,7 @@ const actions = {
 
   // ----- paiements Pi -----
   async payApprove(user, p) {
+    if (!paymentsEnabled()) throw httpErr(403, "payments_disabled");
     const paymentId = str(p.paymentId, 200, true);
     const pay = await piApi("GET", "/payments/" + enc(paymentId));
     if (!pay || pay.user_uid !== user.uid) throw httpErr(403, "forbidden");
