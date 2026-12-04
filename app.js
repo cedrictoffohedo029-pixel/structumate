@@ -366,6 +366,32 @@
         '<p class="small">' + esc(t("sp_hint")) + "</p>" +
         '<button class="btn-primary" id="spGo" type="button">' + esc(t("compute")) + '</button><div class="result" id="spRes"></div></div>' +
 
+      // Semelles de fondation
+      '<div class="card"><h2>🏛️ ' + esc(t("c_fd_t")) + "</h2><p>" + esc(t("c_fd_d")) + "</p>" +
+        '<div class="form-row">' +
+          '<label for="fdT">' + esc(t("fd_type")) + '<select id="fdT"><option value="pad">' + esc(t("fd_pad")) + '</option><option value="strip">' + esc(t("fd_strip")) + "</option></select></label>" +
+          field("fdG", "fd_G", "400") + field("fdQ", "fd_Q", "150") + field("fdq", "fd_q", "200") +
+        "</div>" +
+        '<div class="form-row">' +
+          '<span id="fdABox" style="display:contents">' + field("fda", "fd_a", "0.3") + "</span>" +
+          field("fdb", "fd_b", "0.3") +
+          '<span id="fdLBox" style="display:none">' + field("fdL", "fd_len", "10") + "</span>" +
+          '<label for="fdFe">' + esc(t("fd_fe")) + '<select id="fdFe"><option value="500" selected>HA Fe E500</option><option value="400">HA Fe E400</option></select></label>' +
+        "</div>" +
+        '<p class="small" id="fdHint">' + esc(t("fd_hint_pad")) + "</p>" +
+        '<button class="btn-primary" id="fdGo" type="button">' + esc(t("compute")) + '</button><div class="result" id="fdRes"></div></div>' +
+
+      // Pieux
+      '<div class="card"><h2>⬇️ ' + esc(t("c_pi_t")) + "</h2><p>" + esc(t("c_pi_d")) + "</p>" +
+        '<div class="form-row">' +
+          field("piN", "pi_N", "1500") + field("piD", "pi_D", "0.6") + field("piL", "pi_L", "12") + field("piFc", "pi_fc", "25") +
+        "</div>" +
+        '<div class="form-row">' +
+          field("piQp", "pi_qp", "3") + field("piQs", "pi_qs", "50") + field("piFp", "pi_Fp", "3") + field("piFs", "pi_Fs", "2") +
+        "</div>" +
+        '<p class="small">' + esc(t("pi_hint")) + "</p>" +
+        '<button class="btn-primary" id="piGo" type="button">' + esc(t("compute")) + '</button><div class="result" id="piRes"></div></div>' +
+
       // Enduit
       '<div class="card"><h2>🧽 ' + esc(t("c_pl_t")) + "</h2><p>" + esc(t("c_pl_d")) + "</p>" +
         '<div class="form-row">' +
@@ -505,6 +531,93 @@
       var html = resultTable(rows);
       if (clear < 2) html += '<p class="small">⚠️ ' + esc(t("sp_warn_clear")) + "</p>";
       showResult("spRes", html);
+    };
+
+    function setLabel(id, key) {
+      var lab = document.querySelector('label[for="' + id + '"]');
+      if (lab && lab.firstChild) lab.firstChild.nodeValue = t(key);
+    }
+    var fdT = document.getElementById("fdT");
+    fdT.onchange = function () {
+      var strip = fdT.value === "strip";
+      document.getElementById("fdABox").style.display = strip ? "none" : "contents";
+      document.getElementById("fdLBox").style.display = strip ? "contents" : "none";
+      setLabel("fdG", strip ? "fd_G_m" : "fd_G");
+      setLabel("fdQ", strip ? "fd_Q_m" : "fd_Q");
+      setLabel("fdb", strip ? "fd_wall" : "fd_b");
+      document.getElementById("fdG").value = strip ? "80" : "400";
+      document.getElementById("fdQ").value = strip ? "30" : "150";
+      document.getElementById("fdb").value = strip ? "0.2" : "0.3";
+      document.getElementById("fdHint").textContent = t(strip ? "fd_hint_strip" : "fd_hint_pad");
+      document.getElementById("fdRes").innerHTML = "";
+      document.getElementById("fdRes").classList.remove("show");
+    };
+    function barTxt(b) {
+      return b ? b.n + " HA" + b.phi + " (e ≈ " + fmt(b.spacing * 100, 0) + " cm)" : "—";
+    }
+    document.getElementById("fdGo").onclick = function () {
+      var strip = fdT.value === "strip";
+      var r = window.SMCalc.footing({
+        type: fdT.value, G: num("fdG"), Q: num("fdQ"), q: num("fdq"),
+        a: num("fda"), b: num("fdb"), length: num("fdL"), fe: num("fdFe")
+      });
+      if (!r) return toast(t("invalid"));
+      var u = strip ? " kN/m" : " kN";
+      var rows = [
+        [t("r_fd_Ns"), fmt(r.Ns, 1) + u],
+        [t("r_fd_Nu"), fmt(r.Nu, 1) + u]
+      ];
+      if (!strip) {
+        rows.push([t("r_fd_dims"), fmt(r.A, 2) + " × " + fmt(r.B, 2) + " × " + fmt(r.h, 2) + " m"]);
+      } else {
+        rows.push([t("r_fd_width"), fmt(r.B, 2) + " m"], [t("r_fd_h"), fmt(r.h, 2) + " m"]);
+      }
+      rows.push(
+        [t("r_fd_d"), fmt(r.d * 100, 0) + " cm"],
+        [t("r_fd_sigma"), fmt(r.sigma, 0) + " kPa ≤ " + fmt(num("fdq"), 0) + " kPa ✅"]
+      );
+      if (!strip) {
+        rows.push(
+          [t("r_fd_Ax"), fmt(r.Ax, 2) + " cm² → " + barTxt(r.barsX)],
+          [t("r_fd_Ay"), fmt(r.Ay, 2) + " cm² → " + barTxt(r.barsY)],
+          [t("r_fd_vol"), fmt(r.volume, 3) + " m³"]
+        );
+      } else {
+        rows.push(
+          [t("r_fd_As"), fmt(r.As, 2) + " cm²/m → HA" + r.bars.phi + " e = " + fmt(r.bars.spacing * 100, 0) + " cm"],
+          [t("r_fd_Ar"), fmt(r.Ar, 2) + " cm²/m → HA" + r.barsR.phi + " e = " + fmt(r.barsR.spacing * 100, 0) + " cm"],
+          [t("r_fd_vol_m"), fmt(r.volumePerM, 3) + " m³/m"],
+          [t("r_fd_vol"), fmt(r.volume, 3) + " m³"]
+        );
+      }
+      rows.push([t("r_fd_blind"), fmt(r.blinding, 3) + " m³"]);
+      showResult("fdRes", resultTable(rows));
+    };
+
+    document.getElementById("piGo").onclick = function () {
+      var r = window.SMCalc.piles({
+        N: num("piN"), D: num("piD"), L: num("piL"), qp: num("piQp"), qs: num("piQs"),
+        Fp: num("piFp"), Fs: num("piFs"), fc: num("piFc")
+      });
+      if (!r) return toast(t("invalid"));
+      var rows = [
+        [t("r_pi_Qp"), fmt(r.Qp, 0) + " kN"],
+        [t("r_pi_Qs"), fmt(r.Qs, 0) + " kN"],
+        [t("r_pi_Qu"), fmt(r.Qu, 0) + " kN"],
+        [t("r_pi_Qadm"), fmt(r.Qadm, 0) + " kN"],
+        [t("r_pi_Qstr"), fmt(r.Qstruct, 0) + " kN"],
+        [t("r_pi_Qd"), fmt(r.Qd, 0) + " kN (" + t(r.structGoverns ? "r_pi_by_conc" : "r_pi_by_soil") + ")"],
+        [t("r_pi_n"), fmt(r.n, 0)],
+        [t("r_pi_load"), fmt(r.load, 0) + " kN"],
+        [t("r_pi_stress"), fmt(r.stress, 2) + " MPa"],
+        [t("r_pi_As"), fmt(r.Asmin, 1) + " cm² → " + r.bars.n + " HA" + r.bars.phi],
+        [t("r_pi_spacing"), fmt(r.spacing, 2) + " m"],
+        [t("r_pi_vol1"), fmt(r.volume1, 3) + " m³"],
+        [t("r_pi_vol"), fmt(r.volume, 3) + " m³"]
+      ];
+      var html = resultTable(rows);
+      if (r.n > 1) html += '<p class="small">ℹ️ ' + esc(t("pi_cap")) + "</p>";
+      showResult("piRes", html);
     };
 
     document.getElementById("plGo").onclick = function () {

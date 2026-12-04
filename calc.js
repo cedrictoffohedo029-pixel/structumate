@@ -88,6 +88,113 @@
 
   // Escalier droit, avec palier intermédiaire en option.
   // Formule de Blondel 2h + g ≈ 0,63 m (valeurs indicatives)
+  // ----- Fondations -----
+  var HA = [8, 10, 12, 14, 16, 20, 25];
+  function barArea(phi) { return Math.PI * phi * phi / 400; } // cm2
+  function ceilTo(x, step) { return Math.ceil(x / step - 1e-9) * step; }
+
+  // choose bars over a width (m) for a section As (cm2): spacing 10..25 cm, cover 5 cm
+  function pickBars(As, width) {
+    var span = Math.max(0.05, width - 0.10);
+    for (var i = 1; i < HA.length; i++) {
+      var phi = HA[i];
+      var n = Math.max(Math.ceil(As / barArea(phi) - 1e-9), Math.ceil(span / 0.25) + 1, 2);
+      var e = span / (n - 1);
+      if (e >= 0.10) return { n: n, phi: phi, spacing: e, area: n * barArea(phi) };
+    }
+    var phiM = HA[HA.length - 1], nM = Math.ceil(As / barArea(phiM));
+    return { n: nM, phi: phiM, spacing: span / Math.max(1, nM - 1), area: nM * barArea(phiM) };
+  }
+  // bars per metre run (strip footing): spacing <= 25 cm
+  function pickBarsPerM(As) {
+    for (var i = 0; i < HA.length; i++) {
+      var phi = HA[i], e = Math.min(0.25, barArea(phi) / As);
+      e = Math.floor(e * 100) / 100;
+      if (e >= 0.10) return { phi: phi, spacing: e, area: barArea(phi) / e };
+    }
+    return null;
+  }
+
+  function footing(p) {
+    // p: type "pad"|"strip", G, Q (kN, or kN/m for strip), q (allowable soil pressure, kPa),
+    //    a, b (column, m) or b (wall thickness, m), fe (MPa), length (m, strip)
+    var strip = p.type === "strip";
+    if (!positive([p.G + p.Q, p.q, p.b, p.fe]) || p.G < 0 || p.Q < 0) return null;
+    if (!strip && !positive([p.a])) return null;
+    if (strip && !positive([p.length])) return null;
+    var Ns = p.G + p.Q, Nu = 1.35 * p.G + 1.5 * p.Q, fsu = p.fe / 1.15, gc = 25;
+    var A, B, h, d, it;
+    if (!strip) {
+      var a = p.a, b = p.b, S = Ns / p.q;
+      for (it = 0; it < 30; it++) {
+        A = Math.sqrt(S * a / b); B = S / A;
+        A = Math.max(ceilTo(A, 0.05), a + 0.10); B = Math.max(ceilTo(B, 0.05), b + 0.10);
+        d = Math.max((A - a) / 4, (B - b) / 4);
+        h = Math.max(0.20, ceilTo(d + 0.05, 0.05));
+        var S2 = (Ns + gc * A * B * h) / p.q;
+        if (A * B >= S2 - 1e-9) break;
+        S = S2;
+      }
+      d = h - 0.05;
+      var Ax = Nu / 1000 * (A - a) / (8 * d * fsu) * 1e4;   // bars parallel to A (cm2)
+      var Ay = Nu / 1000 * (B - b) / (8 * d * fsu) * 1e4;
+      var W = gc * A * B * h;
+      return {
+        type: "pad", Ns: Ns, Nu: Nu, A: A, B: B, h: h, d: d,
+        sigma: (Ns + W) / (A * B), weight: W,
+        Ax: Ax, Ay: Ay, barsX: pickBars(Ax, B), barsY: pickBars(Ay, A),
+        volume: A * B * h, blinding: (A + 0.10) * (B + 0.10) * 0.05
+      };
+    }
+    var bw = p.b; S = Ns / p.q;
+    for (it = 0; it < 30; it++) {
+      B = Math.max(ceilTo(S, 0.05), bw + 0.10);
+      d = (B - bw) / 4;
+      h = Math.max(0.20, ceilTo(d + 0.05, 0.05));
+      var S3 = (Ns + gc * B * h) / p.q;
+      if (B >= S3 - 1e-9) break;
+      S = S3;
+    }
+    d = h - 0.05;
+    var As = Nu / 1000 * (B - bw) / (8 * d * fsu) * 1e4;    // cm2 per metre
+    var main = pickBarsPerM(Math.max(As, 0.0001));
+    var Ar = Math.max(As / 4, 1.0);                           // distribution bars, cm2/m (min ~HA8 e=50... 1 cm2)
+    var W2 = gc * B * h;
+    return {
+      type: "strip", Ns: Ns, Nu: Nu, B: B, h: h, d: d,
+      sigma: (Ns + W2) / B, weight: W2,
+      As: As, bars: main, Ar: Ar, barsR: pickBarsPerM(Ar),
+      volumePerM: B * h, volume: B * h * p.length, blinding: (B + 0.10) * 0.05 * p.length
+    };
+  }
+
+  function piles(p) {
+    // p: N (service load, kN), D (m), L (m), qp (MPa, unit tip resistance),
+    //    qs (kPa, mean unit skin friction), Fp, Fs (safety factors), fc (MPa)
+    if (!positive([p.N, p.D, p.L, p.Fp, p.Fs, p.fc])) return null;
+    if (!(p.qp >= 0) || !(p.qs >= 0) || p.qp + p.qs <= 0) return null;
+    var Ap = Math.PI * p.D * p.D / 4, per = Math.PI * p.D;
+    var Qp = p.qp * 1000 * Ap, Qs = p.qs * per * p.L, Qu = Qp + Qs;
+    var Qadm = Qp / p.Fp + Qs / p.Fs;
+    var Qstruct = 0.3 * p.fc * 1000 * Ap;                     // indicative concrete limit (kN)
+    var Qd = Math.min(Qadm, Qstruct);
+    var n = Math.max(1, Math.ceil(p.N / Qd - 1e-9));
+    var load = p.N / n;
+    var Asmin = 0.005 * Ap * 1e4;                              // 0.5 % of section (cm2)
+    var phi = 12, nb = 6;
+    for (var i = 2; i < HA.length; i++) {
+      phi = HA[i]; nb = Math.max(6, Math.ceil(Asmin / barArea(phi) - 1e-9));
+      var circ = Math.PI * (p.D - 0.15);
+      if (circ / nb >= 0.12 || i === HA.length - 1) break;
+    }
+    return {
+      Ap: Ap, Qp: Qp, Qs: Qs, Qu: Qu, Qadm: Qadm, Qstruct: Qstruct, Qd: Qd,
+      structGoverns: Qstruct < Qadm, n: n, load: load,
+      stress: load / Ap / 1000, Asmin: Asmin, bars: { n: nb, phi: phi },
+      spacing: 3 * p.D, volume1: Ap * p.L, volume: Ap * p.L * n
+    };
+  }
+
   function spiral(p) {
     // p: height (m), outer (outer diameter, m), inner (core / open-well diameter, m),
     //    slab (m), solidCore (bool: concrete central column)
@@ -204,7 +311,7 @@
     };
   }
 
-  var api = { concrete: concrete, masonry: masonry, steel: steel, geometry: geometry, stairs: stairs, spiral: spiral, plaster: plaster, tiling: tiling, BLOCKS: BLOCKS };
+  var api = { concrete: concrete, masonry: masonry, steel: steel, geometry: geometry, stairs: stairs, spiral: spiral, footing: footing, piles: piles, plaster: plaster, tiling: tiling, BLOCKS: BLOCKS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.SMCalc = api;
 })(typeof window !== "undefined" ? window : globalThis);
