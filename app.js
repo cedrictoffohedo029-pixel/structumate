@@ -296,7 +296,7 @@
       '<div class="calc-list">' +
 
       // Béton
-      '<div class="card"><h2>🪣 ' + esc(t("c_concrete_t")) + "</h2><p>" + esc(t("c_concrete_d")) + "</p>" +
+      '<div class="card"><h2>🏗️ ' + esc(t("c_concrete_t")) + "</h2><p>" + esc(t("c_concrete_d")) + "</p>" +
         '<div class="form-row">' +
           field("cL", "length_m", "5") + field("cW", "width_m", "4") + field("cT", "thick_m", "0.15") +
           field("cN", "count", "1", 'step="1"') +
@@ -340,7 +340,7 @@
         '<button class="btn-primary" id="gGo" type="button">' + esc(t("compute")) + '</button><div class="result" id="gRes"></div></div>' +
 
       // Escalier
-      '<div class="card"><h2>🪜 ' + esc(t("c_st_t")) + "</h2><p>" + esc(t("c_st_d")) + "</p>" +
+      '<div class="card"><h2>📶 ' + esc(t("c_st_t")) + "</h2><p>" + esc(t("c_st_d")) + "</p>" +
         '<div class="form-row">' +
           field("stH", "st_height", "3") + field("stW", "st_width", "1.2") + field("stS", "st_slab", "0.15") +
         "</div>" +
