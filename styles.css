@@ -240,3 +240,16 @@ svg.diag { width: 100%; height: auto; display: block; background: #fff; border: 
 svg.diag .diag-title { font-size: 13px; font-weight: 700; fill: #1c2430; }
 svg.diag .diag-unit { font-size: 11px; fill: #6b7685; }
 svg.diag .diag-val { font-size: 11px; font-weight: 600; fill: #1c2430; }
+
+/* v2.5: reinforcement drawings */
+.rf-box { margin-top: 14px; }
+.rf-box h3 { font-size: 1rem; margin: 6px 0 4px; color: var(--ink); }
+svg.rf { width: 100%; height: auto; display: block; background: #fff; border: 1px solid #e3e8ef; border-radius: 8px; margin: 6px 0; }
+svg.rf .rf-title { font-size: 13px; font-weight: 700; fill: #1c2430; }
+svg.rf .rf-lbl { font-size: 11.5px; font-weight: 600; fill: #1c2430; }
+svg.rf .rf-dim { font-size: 10.5px; fill: #5b6675; }
+svg.rf .rf-red { fill: #c0392b; }
+svg.rf .rf-blue { fill: #2b6cb0; }
+svg.rf .rf-green { fill: #2f855a; }
+svg.rf .rf-orange { fill: #b7791f; }
+svg.rf.rf-sm { max-width: 460px; display: inline-block; vertical-align: top; margin-right: 8px; }

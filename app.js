@@ -372,6 +372,348 @@
     return html;
   }
 
+  // ===== Dessins de ferraillage (SVG schématiques) =====
+  var RF = { conc: "#eef1f5", edge: "#5b6675", main: "#c0392b", sec: "#2b6cb0", stir: "#2f855a", ink: "#1c2430" };
+  function rfSvg(w, h, title, body, small) {
+    return '<svg class="rf' + (small ? " rf-sm" : "") + '" viewBox="0 0 ' + w + " " + h + '" role="img" aria-label="' + esc(title) + '">' +
+      '<text x="12" y="18" class="rf-title">' + esc(title) + "</text>" + body + "</svg>";
+  }
+  function L_(x1, y1, x2, y2, c, w, dash) {
+    return '<line x1="' + x1.toFixed(1) + '" y1="' + y1.toFixed(1) + '" x2="' + x2.toFixed(1) + '" y2="' + y2.toFixed(1) +
+      '" stroke="' + c + '" stroke-width="' + (w || 1.5) + '"' + (dash ? ' stroke-dasharray="' + dash + '"' : "") + ' stroke-linecap="round"/>';
+  }
+  function R_(x, y, w, h, fill, stroke, sw, rx) {
+    return '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + h.toFixed(1) + '" fill="' + fill + '" stroke="' + stroke + '" stroke-width="' + (sw || 1.2) + '"' + (rx ? ' rx="' + rx + '"' : "") + "/>";
+  }
+  function C_(x, y, r, fill) { return '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + r.toFixed(1) + '" fill="' + fill + '"/>'; }
+  function T_(x, y, txt, anchor, cls) {
+    return '<text x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" text-anchor="' + (anchor || "start") + '" class="' + (cls || "rf-lbl") + '">' + esc(txt) + "</text>";
+  }
+  function P_(d, c, w, fill) { return '<path d="' + d + '" fill="' + (fill || "none") + '" stroke="' + c + '" stroke-width="' + (w || 1.5) + '" stroke-linejoin="round" stroke-linecap="round"/>'; }
+  function dimH(x1, x2, y, txt) {
+    return L_(x1, y, x2, y, RF.edge, 0.8) + L_(x1, y - 4, x1, y + 4, RF.edge, 0.8) + L_(x2, y - 4, x2, y + 4, RF.edge, 0.8) + T_((x1 + x2) / 2, y - 4, txt, "middle", "rf-dim");
+  }
+  function dimV(x, y1, y2, txt) {
+    return L_(x, y1, x, y2, RF.edge, 0.8) + L_(x - 4, y1, x + 4, y1, RF.edge, 0.8) + L_(x - 4, y2, x + 4, y2, RF.edge, 0.8) +
+      '<text x="' + (x - 6).toFixed(1) + '" y="' + ((y1 + y2) / 2).toFixed(1) + '" text-anchor="middle" class="rf-dim" transform="rotate(-90 ' + (x - 6).toFixed(1) + " " + ((y1 + y2) / 2).toFixed(1) + ')">' + esc(txt) + "</text>";
+  }
+  function cm(v) { return fmt(v * 100, 0) + " cm"; }
+  function m2(v) { return fmt(v, 2) + " m"; }
+  function rfWrap(svgs, note) {
+    return '<div class="rf-box"><h3>' + esc(t("rf_title")) + "</h3>" + svgs.join("") + (note ? '<p class="small">' + esc(note) + "</p>" : "") + "</div>";
+  }
+  function barLbl(b) { return b.n + " HA" + b.phi; }
+
+  // cross-section of a rectangular member: bottom/top bars, stirrup
+  function rectSection(b, h, botBars, topBars, stirTxt, title, faceMode) {
+    var W = 300, H = 230, maxW = 150, maxH = 160;
+    var sc = Math.min(maxW / b, maxH / h), w = b * sc, hh = h * sc;
+    var x = (W - w) / 2 + 10, y = 34, cov = Math.max(6, 0.035 * sc);
+    var out = R_(x, y, w, hh, RF.conc, RF.edge, 1.4);
+    out += R_(x + cov - 2, y + cov - 2, w - 2 * cov + 4, hh - 2 * cov + 4, "none", RF.stir, 1.6, 3);
+    function row(bars, yy, col) {
+      if (!bars || !bars.n) return "";
+      var r = Math.max(3, Math.min(7, bars.phi / 1000 * sc / 2 + 1.5)), o = "";
+      var n = bars.layers === 2 ? Math.ceil(bars.n / 2) : bars.n, x1 = x + cov + r, x2 = x + w - cov - r;
+      for (var i = 0; i < n; i++) o += C_(n === 1 ? (x1 + x2) / 2 : x1 + (x2 - x1) * i / (n - 1), yy, r, col);
+      if (bars.layers === 2) {
+        var n2 = bars.n - n, yy2 = yy + (yy > y + hh / 2 ? -1 : 1) * (2 * r + 4);
+        for (i = 0; i < n2; i++) o += C_(n2 === 1 ? (x1 + x2) / 2 : x1 + (x2 - x1) * i / Math.max(1, n2 - 1), yy2, r, col);
+      }
+      return o;
+    }
+    out += row(botBars, y + hh - cov - 5, RF.main);
+    out += row(topBars, y + cov + 5, (topBars && topBars.note) ? RF.sec : RF.main);
+    out += dimH(x, x + w, y + hh + 16, cm(b)) + dimV(x - 12, y, y + hh, cm(h));
+    var lx = x + w + 14;
+    if (topBars && topBars.n) out += T_(lx, y + cov + 9, barLbl(topBars) + (topBars.note ? " " + topBars.note : ""));
+    if (botBars && botBars.n) out += T_(lx, y + hh - cov - 1, barLbl(botBars));
+    out += T_(lx, y + hh / 2 + 4, stirTxt, "start", "rf-lbl rf-green");
+    return rfSvg(W + 150, H + 10, title, out, true);
+  }
+
+  // ----- Poutre -----
+  function drawBeam(o) {
+    // o: { type, spans:[], b, h, bottom:[bars per span], supTop:[bars per interior support], endTop:[bars at fixed ends], st, stTxt }
+    var Lt = o.spans.reduce(function (a, v) { return a + v; }, 0);
+    var W = 660, x0 = 40, x1 = W - 30, sc = (x1 - x0) / Lt, y = 50, hh = 58, cov = 8;
+    var out = "", xs = [x0];
+    o.spans.forEach(function (l) { xs.push(xs[xs.length - 1] + l * sc); });
+    out += R_(x0, y, x1 - x0, hh, RF.conc, RF.edge, 1.4);
+    // supports
+    if (o.type === "cantilever") {
+      out += R_(x0 - 14, y - 20, 14, hh + 40, "#cfd6df", RF.edge, 1);
+    } else {
+      xs.forEach(function (xx, i) {
+        if (o.type === "fixed" && (i === 0 || i === xs.length - 1)) out += R_(i === 0 ? xx - 14 : xx, y - 20, 14, hh + 40, "#cfd6df", RF.edge, 1);
+        else out += P_("M" + xx + "," + (y + hh) + " l-8,13 l16,0 Z", RF.ink, 1, RF.ink);
+      });
+    }
+    // stirrups
+    var step = Math.max(o.st * sc, 6);
+    for (var xx = x0 + 6; xx < x1 - 3; xx += step) out += L_(xx, y + 4, xx, y + hh - 4, RF.stir, 1.1);
+    // bottom bars per span
+    var yb = y + hh - cov;
+    o.spans.forEach(function (l, i) {
+      var a = xs[i] + (i === 0 ? 4 : -0.1 * l * sc), b2 = xs[i + 1] + (i === o.spans.length - 1 ? -4 : 0.1 * l * sc);
+      var yy = yb - (i % 2) * 3;
+      out += P_("M" + a + "," + (yy - (i === 0 ? 10 : 0)) + " L" + a + "," + yy + " L" + b2 + "," + yy + " L" + b2 + "," + (yy - (i === o.spans.length - 1 ? 10 : 0)), RF.main, 2.4);
+      if (o.bottom[i]) out += T_((xs[i] + xs[i + 1]) / 2, y + hh + 30, barLbl(o.bottom[i]) + (o.bottom[i].layers === 2 ? " (2 " + t("rf_layers") + ")" : ""), "middle", "rf-lbl rf-red");
+    });
+    // top bars
+    var yt = y + cov;
+    if (o.type === "cantilever") {
+      out += P_("M" + (x0 - 10) + "," + (yt + 30) + " L" + (x0 - 10) + "," + yt + " L" + (x1 - 4) + "," + yt + " L" + (x1 - 4) + "," + (yt + 12), RF.main, 2.4);
+      out += T_((x0 + x1) / 2, y - 8, barLbl(o.endTop[0]) + " " + t("rf_top_main"), "middle", "rf-lbl rf-red");
+    } else {
+      out += L_(x0 + 4, yt, x1 - 4, yt, RF.sec, 1.6, "6 4");
+      out += T_(x0 + 4, y - 8, "2 HA10 " + t("rf_hangers"), "start", "rf-lbl rf-blue");
+      if (o.type === "fixed") {
+        [0, 1].forEach(function (k) {
+          var l = o.spans[0] * 0.25 * sc, a = k === 0 ? x0 - 10 : x1 - l, b2 = k === 0 ? x0 + l : x1 + 10;
+          out += L_(a, yt + 3, b2, yt + 3, RF.main, 2.4);
+        });
+        out += T_(x1 - 4, y - 8, barLbl(o.endTop[0]) + " " + t("rf_chap") + " (L/4)", "end", "rf-lbl rf-red");
+      }
+      if (o.type === "continuous") {
+        (o.supTop || []).forEach(function (bars, j) {
+          var xc = xs[j + 1], la = o.spans[j] * 0.25 * sc, lb = o.spans[j + 1] * 0.25 * sc;
+          out += L_(xc - la, yt + 3, xc + lb, yt + 3, RF.main, 2.4);
+          out += T_(xc, y - 8, barLbl(bars), "middle", "rf-lbl rf-red");
+        });
+      }
+    }
+    o.spans.forEach(function (l, i) { out += dimH(xs[i], xs[i + 1], y + hh + 50, m2(l)); });
+    out += T_(W - 30, 18, o.stTxt, "end", "rf-lbl rf-green");
+    var svgs = [rfSvg(W, y + hh + 64, t("rf_elev"), out)];
+    // sections
+    var midBot = o.bottom.reduce(function (a, v) { return v && (!a || v.area > a.area) ? v : a; }, null);
+    if (o.type === "cantilever") {
+      svgs.push(rectSection(o.b, o.h, { n: 2, phi: 10, layers: 1 }, o.endTop[0], o.stTxt, t("rf_sec_fixed")));
+    } else {
+      svgs.push(rectSection(o.b, o.h, midBot, { n: 2, phi: 10, layers: 1, note: t("rf_hangers") }, o.stTxt, t("rf_sec_span")));
+      var supB = o.type === "fixed" ? o.endTop[0] : (o.supTop || []).reduce(function (a, v) { return v && (!a || v.area > a.area) ? v : a; }, null);
+      if (supB) svgs.push(rectSection(o.b, o.h, { n: 2, phi: Math.min(midBot ? midBot.phi : 12, 12), layers: 1 }, supB, o.stTxt, t("rf_sec_sup")));
+    }
+    return rfWrap(svgs, t("rf_beam_note"));
+  }
+
+  // ----- Poteau -----
+  function drawColumn(o) {
+    // o: { circle, a, b (m) or D, l0, bars:{n,phi}, phiT, st, faceBars (bending: bars per face along b) }
+    var W = 300, H = 230, out = "", cx = 160, cy = 120;
+    var svgs = [];
+    if (o.circle) {
+      var R = 75, cov = 9;
+      out += C_(cx, cy, R, RF.conc) + '<circle cx="' + cx + '" cy="' + cy + '" r="' + R + '" fill="none" stroke="' + RF.edge + '" stroke-width="1.4"/>';
+      out += '<circle cx="' + cx + '" cy="' + cy + '" r="' + (R - cov) + '" fill="none" stroke="' + RF.stir + '" stroke-width="1.6"/>';
+      for (var i = 0; i < o.bars.n; i++) {
+        var a = 2 * Math.PI * i / o.bars.n - Math.PI / 2;
+        out += C_(cx + (R - cov - 6) * Math.cos(a), cy + (R - cov - 6) * Math.sin(a), 5, RF.main);
+      }
+      out += dimH(cx - R, cx + R, cy + R + 18, "Ø " + cm(o.D));
+    } else {
+      var b = o.b, h = o.a, sc = Math.min(160 / h, 170 / b), w = b * sc, hh = h * sc;
+      var x = cx - w / 2, y = cy - hh / 2, c2 = 9;
+      out += R_(x, y, w, hh, RF.conc, RF.edge, 1.4) + R_(x + c2, y + c2, w - 2 * c2, hh - 2 * c2, "none", RF.stir, 1.6, 3);
+      var pts = [], x1 = x + c2 + 6, x2 = x + w - c2 - 6, y1 = y + c2 + 6, y2 = y + hh - c2 - 6;
+      if (o.faceBars) {
+        var nf = o.faceBars.n;
+        for (i = 0; i < nf; i++) { var px = nf === 1 ? (x1 + x2) / 2 : x1 + (x2 - x1) * i / (nf - 1); pts.push([px, y1]); pts.push([px, y2]); }
+      } else {
+        var n = o.bars.n, rem = Math.max(0, n - 4) / 2;
+        var eb = Math.round(rem * b / (b + h)), eh = rem - eb, nb = eb + 2;
+        for (i = 0; i < nb; i++) { px = x1 + (x2 - x1) * i / (nb - 1); pts.push([px, y1]); pts.push([px, y2]); }
+        for (i = 1; i <= eh; i++) { var py = y1 + (y2 - y1) * i / (eh + 1); pts.push([x1, py]); pts.push([x2, py]); }
+      }
+      pts.forEach(function (p0) { out += C_(p0[0], p0[1], 5, RF.main); });
+      out += dimH(x, x + w, y + hh + 16, cm(b)) + dimV(x - 12, y, y + hh, cm(h));
+      if (o.faceBars) out += T_(x + w + 12, y + c2 + 10, barLbl(o.faceBars) + " / " + t("rf_face"));
+    }
+    out += T_(cx + 95, cy - 20, barLbl(o.bars), "start", "rf-lbl rf-red");
+    out += T_(cx + 95, cy, t("rf_ties") + " HA" + o.phiT, "start", "rf-lbl rf-green");
+    out += T_(cx + 95, cy + 16, "e = " + cm(o.st), "start", "rf-lbl rf-green");
+    svgs.push(rfSvg(W + 140, H + 20, t("rf_col_sec"), out, true));
+    // elevation
+    var E = "", ex = 70, ew = 54, ey = 36, eh = 220;
+    E += R_(ex, ey, ew, eh, RF.conc, RF.edge, 1.4);
+    E += R_(ex - 30, ey + eh, ew + 60, 18, "#cfd6df", RF.edge, 1);
+    E += L_(ex + 9, ey - 14, ex + 9, ey + eh + 14, RF.main, 2.2) + L_(ex + ew - 9, ey - 14, ex + ew - 9, ey + eh + 14, RF.main, 2.2);
+    var nT = Math.min(40, Math.floor(o.l0 / o.st));
+    for (i = 0; i <= nT; i++) { var yy = ey + 4 + (eh - 8) * i / Math.max(1, nT); E += L_(ex + 4, yy, ex + ew - 4, yy, RF.stir, 1.1); }
+    E += dimV(ex - 14, ey, ey + eh, m2(o.l0));
+    E += T_(ex + ew + 16, ey + 30, barLbl(o.bars), "start", "rf-lbl rf-red");
+    E += T_(ex + ew + 16, ey + 48, t("rf_ties") + " HA" + o.phiT + " e = " + cm(o.st), "start", "rf-lbl rf-green");
+    E += T_(ex + ew + 16, ey + 66, t("rf_ties_zone"), "start", "rf-lbl");
+    E += T_(ex + ew + 40, ey + eh - 6, t("rf_lap"), "start", "rf-lbl");
+    svgs.push(rfSvg(440, ey + eh + 30, t("rf_col_elev"), E, true));
+    return rfWrap(svgs, t("rf_col_note"));
+  }
+
+  // ----- Semelle -----
+  function drawFooting(o) {
+    // o: { type:"pad"|"strip", A, B, h, a, b, barsX, barsY  |  B, h, bw, main{phi,spacing}, dist{phi,spacing} }
+    var svgs = [];
+    if (o.type === "pad") {
+      var sc = Math.min(200 / o.A, 200 / o.B), w = o.A * sc, hh = o.B * sc, x = 60, y = 36, out = "";
+      out += R_(x, y, w, hh, RF.conc, RF.edge, 1.4);
+      var nx = Math.min(o.barsX.n, 30), ny = Math.min(o.barsY.n, 30), c2 = 6;
+      for (var i = 0; i < nx; i++) { var yy = y + c2 + (hh - 2 * c2) * i / Math.max(1, nx - 1); out += L_(x + c2, yy, x + w - c2, yy, RF.main, 1.4); }
+      for (i = 0; i < ny; i++) { var xx = x + c2 + (w - 2 * c2) * i / Math.max(1, ny - 1); out += L_(xx, y + c2, xx, y + hh - c2, RF.sec, 1.4); }
+      out += R_(x + w / 2 - o.a * sc / 2, y + hh / 2 - o.b * sc / 2, o.a * sc, o.b * sc, "#9aa6b5", RF.ink, 1.2);
+      out += dimH(x, x + w, y + hh + 16, "A = " + m2(o.A)) + dimV(x - 14, y, y + hh, "B = " + m2(o.B));
+      out += T_(x + w + 14, y + 20, barLbl(o.barsX) + " // A", "start", "rf-lbl rf-red");
+      out += T_(x + w + 14, y + 36, "e ≈ " + cm(o.barsX.spacing), "start", "rf-lbl rf-red");
+      out += T_(x + w + 14, y + 60, barLbl(o.barsY) + " // B", "start", "rf-lbl rf-blue");
+      out += T_(x + w + 14, y + 76, "e ≈ " + cm(o.barsY.spacing), "start", "rf-lbl rf-blue");
+      svgs.push(rfSvg(460, y + hh + 34, t("rf_plan"), out, true));
+      // section
+      var S = "", sw = 300, s2 = sw / o.A, sh = Math.max(40, o.h * s2), sx = 60, sy = 90, col = o.a * s2;
+      S += R_(sx - 6, sy + sh, sw + 12, 8, "#d9dee5", RF.edge, 1);
+      S += R_(sx, sy, sw, sh, RF.conc, RF.edge, 1.4);
+      S += R_(sx + sw / 2 - col / 2, sy - 60, col, 60, RF.conc, RF.edge, 1.4);
+      S += P_("M" + (sx + 6) + "," + (sy + 10) + " L" + (sx + 6) + "," + (sy + sh - 7) + " L" + (sx + sw - 6) + "," + (sy + sh - 7) + " L" + (sx + sw - 6) + "," + (sy + 10), RF.main, 2.4);
+      for (i = 0; i < Math.min(o.barsY.n, 16); i++) S += C_(sx + 10 + (sw - 20) * i / Math.max(1, Math.min(o.barsY.n, 16) - 1), sy + sh - 12, 3, RF.sec);
+      [sx + sw / 2 - col / 2 + 6, sx + sw / 2 + col / 2 - 6].forEach(function (px, k) {
+        S += P_("M" + px + "," + (sy - 70) + " L" + px + "," + (sy + sh - 16) + " L" + (px + (k === 0 ? -26 : 26)) + "," + (sy + sh - 16), RF.main, 2);
+      });
+      S += dimH(sx, sx + sw, sy + sh + 24, m2(o.A)) + dimV(sx - 14, sy, sy + sh, cm(o.h));
+      S += T_(sx + sw + 14, sy + sh - 8, barLbl(o.barsX), "start", "rf-lbl rf-red");
+      S += T_(sx + sw / 2 + col / 2 + 8, sy - 40, t("rf_starters"), "start", "rf-lbl rf-red");
+      S += T_(sx + sw + 14, sy + sh + 8, t("rf_blinding"), "start", "rf-lbl");
+      svgs.push(rfSvg(560, sy + sh + 40, t("rf_section"), S, true));
+    } else {
+      var Sb = "", W2 = 300, s3 = W2 / o.B, sh2 = Math.max(40, o.h * s3), bx = 70, by = 90, wall = o.bw * s3;
+      Sb += R_(bx - 6, by + sh2, W2 + 12, 8, "#d9dee5", RF.edge, 1);
+      Sb += R_(bx, by, W2, sh2, RF.conc, RF.edge, 1.4);
+      Sb += R_(bx + W2 / 2 - wall / 2, by - 60, wall, 60, "#d4c4a8", RF.edge, 1.2);
+      Sb += P_("M" + (bx + 6) + "," + (by + 10) + " L" + (bx + 6) + "," + (by + sh2 - 7) + " L" + (bx + W2 - 6) + "," + (by + sh2 - 7) + " L" + (bx + W2 - 6) + "," + (by + 10), RF.main, 2.4);
+      var nd = Math.max(3, Math.min(12, Math.round(o.B / o.dist.spacing) + 1));
+      for (i = 0; i < nd; i++) Sb += C_(bx + 12 + (W2 - 24) * i / (nd - 1), by + sh2 - 12, 3, RF.sec);
+      Sb += dimH(bx, bx + W2, by + sh2 + 24, "B = " + m2(o.B)) + dimV(bx - 14, by, by + sh2, cm(o.h));
+      Sb += T_(bx + W2 + 12, by + sh2 - 6, "HA" + o.main.phi + " e = " + cm(o.main.spacing), "start", "rf-lbl rf-red");
+      Sb += T_(bx + W2 + 12, by + sh2 + 10, t("rf_dist") + " HA" + o.dist.phi + " e = " + cm(o.dist.spacing), "start", "rf-lbl rf-blue");
+      Sb += T_(bx + W2 / 2 + wall / 2 + 8, by - 30, t("rf_wall"), "start", "rf-lbl");
+      svgs.push(rfSvg(600, by + sh2 + 40, t("rf_section_strip"), Sb, true));
+    }
+    return rfWrap(svgs, t("rf_foot_note"));
+  }
+
+  // ----- Dalle -----
+  function drawSlab(o) {
+    // o: { Lx, Ly, h, twoWay, mX, mY, mA }
+    var sc = Math.min(330 / o.Ly, 210 / o.Lx), w = o.Ly * sc, hh = o.Lx * sc, x = 50, y = 36, out = "";
+    out += R_(x, y, w, hh, RF.conc, RF.edge, 1.6);
+    // bars parallel to Lx (vertical in plan, Lx is vertical side), spaced along Ly
+    var nX = Math.min(60, Math.floor(o.Ly / o.mX.spacing));
+    for (var i = 0; i <= nX; i++) { var xx = x + 5 + (w - 10) * i / Math.max(1, nX); out += L_(xx, y + 5, xx, y + hh - 5, RF.main, 1); }
+    var nY = Math.min(60, Math.floor(o.Lx / o.mY.spacing));
+    for (i = 0; i <= nY; i++) { var yy = y + 5 + (hh - 10) * i / Math.max(1, nY); out += L_(x + 5, yy, x + w - 5, yy, RF.sec, 1); }
+    var band = 0.25 * o.Lx * sc;
+    out += R_(x, y, w, band, "none", "#b7791f", 1.6).replace("/>", ' stroke-dasharray="6 4"/>');
+    out += R_(x, y + hh - band, w, band, "none", "#b7791f", 1.6).replace("/>", ' stroke-dasharray="6 4"/>');
+    out += R_(x, y, band, hh, "none", "#b7791f", 1.6).replace("/>", ' stroke-dasharray="6 4"/>');
+    out += R_(x + w - band, y, band, hh, "none", "#b7791f", 1.6).replace("/>", ' stroke-dasharray="6 4"/>');
+    out += dimH(x, x + w, y + hh + 16, "Ly = " + m2(o.Ly)) + dimV(x - 14, y, y + hh, "Lx = " + m2(o.Lx));
+    var lx = x + w + 14;
+    out += T_(lx, y + 16, t("rf_bottom") + " // Lx", "start", "rf-lbl rf-red");
+    out += T_(lx, y + 32, "HA" + o.mX.phi + " e = " + cm(o.mX.spacing), "start", "rf-lbl rf-red");
+    out += T_(lx, y + 56, (o.twoWay ? t("rf_bottom") : t("rf_dist")) + " // Ly", "start", "rf-lbl rf-blue");
+    out += T_(lx, y + 72, "HA" + o.mY.phi + " e = " + cm(o.mY.spacing), "start", "rf-lbl rf-blue");
+    out += T_(lx, y + 96, t("rf_chap") + " (0,25 Lx)", "start", "rf-lbl rf-orange");
+    out += T_(lx, y + 112, "HA" + o.mA.phi + " e = " + cm(o.mA.spacing), "start", "rf-lbl rf-orange");
+    var svgs = [rfSvg(lx + 170, y + hh + 34, t("rf_slab_plan"), out)];
+    // section along Lx
+    var S = "", sw = 420, s2 = sw / o.Lx, th = Math.max(26, o.h * s2 * 2.5), sx = 50, sy = 50;
+    S += R_(sx, sy, sw, th, RF.conc, RF.edge, 1.4);
+    S += R_(sx - 18, sy - 10, 18, th + 40, "#cfd6df", RF.edge, 1) + R_(sx + sw, sy - 10, 18, th + 40, "#cfd6df", RF.edge, 1);
+    S += L_(sx - 10, sy + th - 6, sx + sw + 10, sy + th - 6, RF.main, 2.4);
+    var nd = Math.min(30, Math.floor(o.Lx / o.mY.spacing));
+    for (i = 0; i <= nd; i++) S += C_(sx + 8 + (sw - 16) * i / Math.max(1, nd), sy + th - 11, 2.6, RF.sec);
+    var lc = 0.25 * o.Lx * s2;
+    S += P_("M" + (sx - 10) + "," + (sy + th - 10) + " L" + (sx - 10) + "," + (sy + 6) + " L" + (sx + lc) + "," + (sy + 6) + " L" + (sx + lc) + "," + (sy + 12), "#b7791f", 2.2);
+    S += P_("M" + (sx + sw + 10) + "," + (sy + th - 10) + " L" + (sx + sw + 10) + "," + (sy + 6) + " L" + (sx + sw - lc) + "," + (sy + 6) + " L" + (sx + sw - lc) + "," + (sy + 12), "#b7791f", 2.2);
+    S += dimH(sx, sx + sw, sy + th + 40, "Lx = " + m2(o.Lx)) + T_(sx + sw / 2, sy - 8, "h = " + cm(o.h), "middle", "rf-dim");
+    svgs.push(rfSvg(sw + 110, sy + th + 54, t("rf_slab_sec"), S));
+    return rfWrap(svgs, t("rf_slab_note"));
+  }
+
+  // ----- Escalier (coupe longitudinale, développé) -----
+  function drawStairs(o) {
+    // o: { n1, n2, riser, tread, landing (m, 0 if none), slab, main, dist, top, shapeTxt }
+    var flights = o.n2 ? [o.n1, o.n2] : [o.n1];
+    var run = flights.reduce(function (a, n) { return a + (n - 1) * o.tread; }, 0) + (o.landing || 0);
+    var rise = (o.n1 + (o.n2 || 0)) * o.riser;
+    var sc = Math.min(520 / run, 230 / rise), x0 = 50, y0 = 40 + rise * sc;   // y0 = ground level
+    var e = Math.max(o.slab * sc, 10), out = "", top = [], bot = [];
+    var x = x0, y = y0, k;
+    // flight profile (steps) + soffit
+    var pts = ["M" + x + "," + y];
+    function flight(n) {
+      for (k = 0; k < n; k++) {
+        y -= o.riser * sc; pts.push("L" + x.toFixed(1) + "," + y.toFixed(1));
+        if (k < n - 1) { x += o.tread * sc; pts.push("L" + x.toFixed(1) + "," + y.toFixed(1)); }
+      }
+    }
+    var segs = [];   // soffit segments for bars
+    var sx = x, sy = y;
+    var rs = o.riser * sc;
+    flight(flights[0]); segs.push([sx, sy, x, y + rs]);
+    if (flights.length === 2) {
+      var lx0 = x; x += o.landing * sc; pts.push("L" + x.toFixed(1) + "," + y.toFixed(1)); segs.push([lx0, y, x, y]);
+      sx = x; sy = y; flight(flights[1]); segs.push([sx, sy, x, y + rs]);
+    }
+    segs.push([x, y, x + 0.6 * o.tread * sc, y]);
+    x += 0.6 * o.tread * sc; pts.push("L" + x.toFixed(1) + "," + y.toFixed(1));
+    var xEnd = x, yTop = y;
+    // join consecutive offset segments at their intersections
+
+    // soffit polyline offset by e (perpendicular approx: vertical offset e / cos)
+    var soff = [];
+    segs.forEach(function (s0) {
+      var dx = s0[2] - s0[0], dy = s0[3] - s0[1], len = Math.sqrt(dx * dx + dy * dy) || 1;
+      var nx = -dy / len, ny = dx / len;           // normal pointing down-right
+      if (ny < 0) { nx = -nx; ny = -ny; }
+      soff.push([s0[0] + nx * e, s0[1] + ny * e, s0[2] + nx * e, s0[3] + ny * e, nx, ny]);
+    });
+    function inter(a, b) {
+      var x1 = a[0], y1 = a[1], x2 = a[2], y2 = a[3], x3 = b[0], y3 = b[1], x4 = b[2], y4 = b[3];
+      var den = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4);
+      if (Math.abs(den) < 1e-6) return [x2, y2];
+      var tt = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / den;
+      return [x1 + tt * (x2 - x1), y1 + tt * (y2 - y1)];
+    }
+    for (k = 0; k < soff.length - 1; k++) {
+      var ip = inter(soff[k], soff[k + 1]);
+      soff[k][2] = ip[0]; soff[k][3] = ip[1]; soff[k + 1][0] = ip[0]; soff[k + 1][1] = ip[1];
+    }
+    soff[0][0] = x0 - 10; soff[0][1] = soff[0][1] + (soff[0][0] - (x0 - 10)) * 0;
+    var poly = pts.join(" ") + " L" + xEnd + "," + (yTop + e);
+    for (k = soff.length - 1; k >= 0; k--) poly += " L" + soff[k][2].toFixed(1) + "," + soff[k][3].toFixed(1) + " L" + soff[k][0].toFixed(1) + "," + soff[k][1].toFixed(1);
+    poly += " L" + (x0 - 10) + "," + (y0 + e) + " L" + (x0 - 10) + "," + y0 + " Z";
+    out += P_(poly, RF.edge, 1.4, RF.conc);
+    out += L_(x0 - 40, y0, x0, y0, RF.edge, 1.2) + L_(xEnd, yTop, xEnd + 40, yTop, RF.edge, 1.2);
+    // main bottom bars (parallel to soffit, inside cover)
+    var c = 6, d = "";
+    soff.forEach(function (s0, i) {
+      var ax = s0[0] - s0[4] * c, ay = s0[1] - s0[5] * c, bx = s0[2] - s0[4] * c, by = s0[3] - s0[5] * c;
+      d += (i === 0 ? "M" + (ax - 22) + "," + (ay + 2) + " L" : " L") + ax.toFixed(1) + "," + ay.toFixed(1) + " L" + bx.toFixed(1) + "," + by.toFixed(1);
+      var nn = Math.max(3, Math.round(Math.hypot(bx - ax, by - ay) / 18));
+      for (var j = 0; j <= nn; j++) out += C_(ax + (bx - ax) * j / nn - s0[4] * 5, ay + (by - ay) * j / nn - s0[5] * 5, 2.4, RF.sec);
+    });
+    d += " L" + (xEnd + 22) + "," + (yTop + e - c);
+    out += P_(d, RF.main, 2.4);
+    // top bars (chapeaux) at both supports
+    var cl = Math.min(60, 0.25 * run * sc);
+    out += P_("M" + (x0 - 28) + "," + (y0 + 4) + " L" + (x0 - 6) + "," + (y0 + 4) + " L" + (x0 + cl * 0.7) + "," + (y0 - cl * 0.7 * o.riser / o.tread + 4), "#b7791f", 2.2);
+    out += P_("M" + (xEnd + 28) + "," + (yTop + 5) + " L" + (xEnd - cl) + "," + (yTop + 5), "#b7791f", 2.2);
+    out += T_(x0 + 30, y0 + e + 28, t("rf_main") + " HA" + o.main.phi + " e = " + cm(o.main.spacing), "start", "rf-lbl rf-red");
+    out += T_(x0 + 30, y0 + e + 44, t("rf_dist") + " HA" + o.dist.phi + " e = " + cm(o.dist.spacing), "start", "rf-lbl rf-blue");
+    out += T_(x0 + 30, y0 + e + 60, t("rf_chap") + " HA" + o.top.phi + " e = " + cm(o.top.spacing), "start", "rf-lbl rf-orange");
+    out += T_(xEnd + 30, yTop - 8, o.shapeTxt, "end", "rf-lbl");
+    return rfWrap([rfSvg(Math.max(640, xEnd + 70), y0 + e + 74, t("rf_stair_sec"), out)], t("rf_stair_note"));
+  }
+
   function viewCalc(el) {
     var dosages = [150, 250, 300, 350, 400];
     el.innerHTML =
@@ -439,6 +781,7 @@
           '</select></label>' +
           '<span id="stLdBox" style="display:none">' + field("stLdD", "st_landing_depth", "1.2") + '</span>' +
           '<span id="stGapBox" style="display:none">' + field("stGap", "st_gap", "0.1") + '</span>' +
+          field("stQ", "st_q", "2.5") +
         "</div>" +
         '<p class="small" id="stHint">' + esc(t("st_hint_straight")) + "</p>" +
         '<button class="btn-primary" id="stGo" type="button">' + esc(t("compute")) + '</button><div class="result" id="stRes"></div></div>' +
@@ -649,7 +992,27 @@
         rows.push([t("r_st_landing_v"), fmt(r.landingVolume, 3) + " m³"]);
       }
       rows.push([t(r.landing ? "r_st_volume_total" : "r_st_volume"), fmt(r.volume, 3) + " m³"]);
-      showResult("stRes", resultTable(rows));
+      var span = (v === "straight" || v === "landing") ? r.run : Math.max(r.run1, r.run2) + r.landingLength;
+      var ss = window.SMCalc.stairSteel({ span: span, riser: r.riser, tread: r.tread, slab: num("stS"), q: num("stQ"), fc: 25, fe: 500 });
+      var extra = "";
+      if (ss && ss.ok) {
+        rows.push(
+          [t("r_st_span"), fmt(span, 2) + " m"],
+          [t("r_st_emin"), cm(ss.eMin) + (num("stS") >= ss.eMin - 1e-9 ? " ✅" : " ⚠️")],
+          [t("r_st_M0"), fmt(ss.M0, 1) + " kN·m/m"],
+          [t("r_st_main"), fmt(ss.As, 2) + " cm²/m → HA" + ss.main.phi + " e = " + cm(ss.main.spacing)],
+          [t("r_st_dist"), fmt(ss.Ar, 2) + " cm²/m → HA" + ss.dist.phi + " e = " + cm(ss.dist.spacing)],
+          [t("r_st_top"), "HA" + ss.top.phi + " e = " + cm(ss.top.spacing)]
+        );
+        extra = drawStairs({
+          n1: r.landing ? r.flight1 : r.risers, n2: r.landing ? r.flight2 : 0, riser: r.riser, tread: r.tread,
+          landing: r.landing ? r.landingLength : 0, slab: num("stS"), main: ss.main, dist: ss.dist, top: ss.top,
+          shapeTxt: (v === "L" || v === "U") ? t("rf_unfolded") : ""
+        });
+      } else if (ss) {
+        extra = '<p class="small">⚠️ ' + esc(t("st_too_thin")) + " " + cm(ss.eMin) + ".</p>";
+      }
+      showResult("stRes", resultTable(rows) + extra);
     };
 
     document.getElementById("spGo").onclick = function () {
@@ -735,7 +1098,10 @@
         );
       }
       rows.push([t("r_fd_blind"), fmt(r.blinding, 3) + " m³"]);
-      showResult("fdRes", resultTable(rows));
+      var drw = strip ?
+        drawFooting({ type: "strip", B: r.B, h: r.h, bw: num("fdb"), main: r.bars, dist: r.barsR }) :
+        drawFooting({ type: "pad", A: r.A, B: r.B, h: r.h, a: num("fda"), b: num("fdb"), barsX: r.barsX, barsY: r.barsY });
+      showResult("fdRes", resultTable(rows) + drw);
     };
 
     function barsTxt(b) {
@@ -782,6 +1148,11 @@
       if (!r.ok) html += '<p class="small">⚠️ ' + esc(t("bm_too_small")) + "</p>";
       if (!r.shearOk) html += '<p class="small">⚠️ ' + esc(t("bm_shear_warn")) + "</p>";
       html += beamEpures("continuous", sp, num("bmG") + r.pp, num("bmQ"));
+      if (r.ok) html += drawBeam({
+        type: "continuous", spans: sp, b: num("bmB"), h: num("bmH"),
+        bottom: r.spans.map(function (s0) { return s0.bars; }), supTop: r.sups.map(function (s0) { return s0.bars; }), endTop: [],
+        st: r.st, stTxt: t("r_bm_st") + " HA8 e = " + cm(r.st)
+      });
       showResult("bmRes", html);
     }
     document.getElementById("bmGo").onclick = function () {
@@ -817,6 +1188,12 @@
       if (!r.shearOk) html += '<p class="small">⚠️ ' + esc(t("bm_shear_warn")) + "</p>";
       if (!r.deflExempt && r.deflection > r.limit) html += '<p class="small">⚠️ ' + esc(t("bm_defl_warn")) + "</p>";
       html += beamEpures(sup, [num("bmL")], num("bmG") + r.pp, num("bmQ"));
+      html += drawBeam({
+        type: sup, spans: [num("bmL")], b: num("bmB"), h: num("bmH"),
+        bottom: sup === "cantilever" ? [{ n: 2, phi: 10, layers: 1, area: 1.57 }] : [r.bars],
+        supTop: [], endTop: sup === "cantilever" ? [r.bars] : (r.barsA ? [r.barsA] : []),
+        st: r.st, stTxt: t("r_bm_st") + " HA8 e = " + cm(r.st)
+      });
       showResult("bmRes", html);
     };
 
@@ -871,7 +1248,10 @@
         [t("r_fd_vol"), fmt(r.volume, 3) + " m³"],
         [t("r_co_kg"), "≈ " + fmt(r.steelKg, 1) + " kg"]
       );
-      showResult("coRes", resultTable(rows));
+      showResult("coRes", resultTable(rows) + drawColumn({
+        circle: false, a: num("coB"), b: num("coA"), l0: num("coL"),
+        bars: { n: 2 * r.bars.n, phi: r.bars.phi }, faceBars: r.bars, phiT: r.phiT, st: r.st
+      }));
     }
     document.getElementById("coGo").onclick = function () {
       if (coM.value === "bend") return coBend();
@@ -901,7 +1281,8 @@
         [t("r_co_kg"), "≈ " + fmt(r.steelKg, 1) + " kg"]
       );
       var ppCol = 25 * r.B;
-      showResult("coRes", resultTable(rows) + columnEpureN(num("coL"), r.Nu, num("coG") + num("coQ"), 1.35 * ppCol, ppCol));
+      showResult("coRes", resultTable(rows) + columnEpureN(num("coL"), r.Nu, num("coG") + num("coQ"), 1.35 * ppCol, ppCol) +
+        drawColumn({ circle: r.circle, a: num("coA"), b: num("coB"), D: num("coD"), l0: num("coL"), bars: r.bars, phiT: r.phiT, st: r.st }));
     };
 
     document.getElementById("slGo").onclick = function () {
@@ -930,7 +1311,7 @@
         [t("r_fd_vol"), fmt(r.volume, 3) + " m³"],
         [t("r_sl_steel"), "≈ " + fmt(r.steel, 0) + " kg (" + fmt(r.ratio, 0) + " kg/m³)"]
       );
-      showResult("slRes", resultTable(rows));
+      showResult("slRes", resultTable(rows) + drawSlab({ Lx: r.Lx, Ly: r.Ly, h: num("slH"), twoWay: r.twoWay, mX: r.mX, mY: r.mY, mA: r.mA }));
     };
 
     document.getElementById("piGo").onclick = function () {

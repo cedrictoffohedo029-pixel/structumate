@@ -542,6 +542,34 @@
     return { L: x0, supports: sup, fixedEnds: [], segs: segs };
   }
 
+  function stairSteel(p) {
+    // p: span (horizontal, m), riser h, tread g (m), slab e (m), q (kN/m2), fin (finishes kN/m2), fc, fe
+    if (!positive([p.span, p.riser, p.tread, p.slab, p.fc, p.fe]) || !(p.q >= 0)) return null;
+    var cosA = p.tread / Math.sqrt(p.tread * p.tread + p.riser * p.riser);
+    var G = 25 * p.slab / cosA + 25 * p.riser / 2 + (p.fin || 1.0);
+    var pu = 1.35 * G + 1.5 * p.q, M0 = pu * p.span * p.span / 8;
+    var d = p.slab - 0.03;
+    if (d <= 0.05) return { ok: false, eMin: p.span / 30 };
+    var bs = bendingSteel(M0, 1, d, p.fc, p.fe);
+    if (!bs.ok) return { ok: false, eMin: p.span / 30 };
+    var rho0 = p.fe >= 500 ? 0.0006 : 0.0008;
+    var As = Math.max(bs.As, rho0 * p.slab * 1e4, 0.23 * d * (0.6 + 0.06 * p.fc) / p.fe * 1e4);
+    var Ar = Math.max(As / 4, rho0 * p.slab * 1e4);
+    var bc = bendingSteel(0.15 * M0, 1, d, p.fc, p.fe);
+    var Ac = Math.max(bc.ok ? bc.As : 0, As * 0.15, rho0 * p.slab * 1e4);
+    function mesh(A, eMax) {
+      var list = [8, 10, 12, 14, 16, 20];
+      for (var i = 0; i < list.length; i++) {
+        var e = Math.floor(Math.min(eMax, barArea(list[i]) / A) * 100) / 100;
+        if (e >= 0.10) return { phi: list[i], spacing: e, area: barArea(list[i]) / e };
+      }
+      return null;
+    }
+    var mM = mesh(As, Math.min(3 * p.slab, 0.33)), mR = mesh(Ar, Math.min(4 * p.slab, 0.45)), mC = mesh(Ac, 0.33);
+    if (!mM || !mR || !mC) return { ok: false, eMin: p.span / 30 };
+    return { ok: true, G: G, pu: pu, M0: M0, As: As, Ar: Ar, Ac: Ac, main: mM, dist: mR, top: mC, eMin: p.span / 30, span: p.span };
+  }
+
   function piles(p) {
     // p: N (service load, kN), D (m), L (m), qp (MPa, unit tip resistance),
     //    qs (kPa, mean unit skin friction), Fp, Fs (safety factors), fc (MPa)
@@ -638,7 +666,7 @@
     else if (shape === "L") { landLen = W; landWid = W; }
     else { landLen = p.landingDepth; landWid = 2 * W + gap; }
     var landingVol = landLen * landWid * p.slab;
-    res.flight1 = n1; res.flight2 = n2;
+    res.flight1 = n1; res.flight2 = n2; res.run1 = f1.run; res.run2 = f2.run;
     res.treads = f1.treads + f2.treads;
     res.landingHeight = n1 * h;
     res.landingLength = landLen; res.landingWidth = landWid;
@@ -685,7 +713,7 @@
     };
   }
 
-  var api = { concrete: concrete, masonry: masonry, steel: steel, geometry: geometry, stairs: stairs, spiral: spiral, footing: footing, piles: piles, beam: beam, slab: slab, column: column, continuousBeam: continuousBeam, beamEnvelope: beamEnvelope, columnBending: columnBending, plaster: plaster, tiling: tiling, BLOCKS: BLOCKS };
+  var api = { concrete: concrete, masonry: masonry, steel: steel, geometry: geometry, stairs: stairs, spiral: spiral, footing: footing, piles: piles, beam: beam, slab: slab, column: column, continuousBeam: continuousBeam, beamEnvelope: beamEnvelope, stairSteel: stairSteel, columnBending: columnBending, plaster: plaster, tiling: tiling, BLOCKS: BLOCKS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.SMCalc = api;
 })(typeof window !== "undefined" ? window : globalThis);
