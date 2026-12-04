@@ -85,7 +85,54 @@
     return result;
   }
 
-  var api = { concrete: concrete, masonry: masonry, steel: steel, geometry: geometry, BLOCKS: BLOCKS };
+
+  // Escalier droit : formule de Blondel 2h + g ≈ 0,63 m (valeurs indicatives)
+  function stairs(p) {
+    // p: height (m, hauteur à monter), width (m, emmarchement), slab (m, épaisseur de paillasse)
+    if (!positive([p.height, p.width, p.slab])) return null;
+    var n = Math.max(2, Math.round(p.height / 0.17));
+    var h = p.height / n;
+    if (h > 0.19) { n = Math.ceil(p.height / 0.19); h = p.height / n; }
+    var g = Math.min(0.32, Math.max(0.25, 0.63 - 2 * h));
+    var treads = n - 1;
+    var run = treads * g;
+    var inclined = Math.sqrt(run * run + p.height * p.height);
+    var volume = (inclined * p.slab + treads * (h * g / 2)) * p.width;
+    return {
+      risers: n, treads: treads, riser: h, tread: g, blondel: 2 * h + g,
+      run: run, angle: Math.atan(h / g) * 180 / Math.PI, volume: volume
+    };
+  }
+
+  // Enduit / crépi au mortier de ciment
+  function plaster(p) {
+    // p: area (m²), thick (cm), dosage (kg/m³), waste (%), bag (kg)
+    if (!positive([p.area, p.thick, p.dosage, p.bag]) || !(p.waste >= 0)) return null;
+    var mortar = p.area * p.thick / 100 * (1 + p.waste / 100);
+    var cement = mortar * p.dosage;
+    return { mortar: mortar, cement: cement, bags: Math.ceil(cement / p.bag), sand: mortar * 1.1 };
+  }
+
+  // Carrelage : carreaux, cartons, colle et joint
+  function tiling(p) {
+    // p: area (m²), tileL, tileW (cm), joint (mm), thick (mm), waste (%), boxM2 (m², facultatif)
+    if (!positive([p.area, p.tileL, p.tileW, p.thick]) || !(p.joint >= 0) || !(p.waste >= 0)) return null;
+    var j = p.joint / 1000;
+    var perM2 = 1 / ((p.tileL / 100 + j) * (p.tileW / 100 + j));
+    var areaW = p.area * (1 + p.waste / 100);
+    var A = p.tileL * 10, B = p.tileW * 10; // mm
+    var groutPerM2 = ((A + B) / (A * B)) * p.joint * p.thick * 1.6; // kg/m²
+    var adhesive = p.area * 5; // kg, ~5 kg/m² en simple encollage
+    return {
+      tiles: Math.ceil(p.area * perM2 * (1 + p.waste / 100)),
+      boxes: p.boxM2 > 0 ? Math.ceil(areaW / p.boxM2) : null,
+      adhesive: adhesive,
+      adhesiveBags: Math.ceil(adhesive / 25),
+      grout: p.area * groutPerM2
+    };
+  }
+
+  var api = { concrete: concrete, masonry: masonry, steel: steel, geometry: geometry, stairs: stairs, plaster: plaster, tiling: tiling, BLOCKS: BLOCKS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.SMCalc = api;
 })(typeof window !== "undefined" ? window : globalThis);

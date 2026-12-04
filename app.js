@@ -215,7 +215,7 @@
 
     document.getElementById("footer").innerHTML =
       "<div>" + esc(t("footer_text")) + "</div>" +
-      '<div><a href="#/privacy">' + esc(t("footer_privacy")) + '</a>·<a href="#/terms">' + esc(t("footer_terms")) + "</a></div>";
+      '<div><a href="#/privacy">' + esc(t("footer_privacy")) + '</a>·<a href="#/terms">' + esc(t("footer_terms")) + '</a>·<a href="#" data-share>' + esc(t("share")) + "</a></div>";
 
     window.scrollTo(0, 0);
   }
@@ -249,7 +249,8 @@
         "<h1>" + esc(t("hero_title")) + "</h1>" +
         "<p>" + esc(t("hero_text")) + "</p>" +
         '<a class="btn-primary" style="display:inline-block;text-decoration:none;margin:0 8px 8px 0" href="#/calc">' + esc(t("hero_cta_calc")) + "</a>" +
-        '<a class="btn-secondary" style="display:inline-block;text-decoration:none" href="#/services">' + esc(t("hero_cta_services")) + "</a>" +
+        '<a class="btn-secondary" style="display:inline-block;text-decoration:none;margin:0 8px 8px 0" href="#/services">' + esc(t("hero_cta_services")) + "</a>" +
+        '<button class="btn-ghost" type="button" data-share>📤 ' + esc(t("share")) + "</button>" +
       "</section>" +
       "<h2>" + esc(t("home_why")) + "</h2>" +
       '<div class="grid">' +
@@ -338,6 +339,32 @@
         "</div>" +
         '<button class="btn-primary" id="gGo" type="button">' + esc(t("compute")) + '</button><div class="result" id="gRes"></div></div>' +
 
+      // Escalier
+      '<div class="card"><h2>🪜 ' + esc(t("c_st_t")) + "</h2><p>" + esc(t("c_st_d")) + "</p>" +
+        '<div class="form-row">' +
+          field("stH", "st_height", "3") + field("stW", "st_width", "1.2") + field("stS", "st_slab", "0.15") +
+        "</div>" +
+        '<button class="btn-primary" id="stGo" type="button">' + esc(t("compute")) + '</button><div class="result" id="stRes"></div></div>' +
+
+      // Enduit
+      '<div class="card"><h2>🧽 ' + esc(t("c_pl_t")) + "</h2><p>" + esc(t("c_pl_d")) + "</p>" +
+        '<div class="form-row">' +
+          field("plA", "pl_area", "40") + field("plT", "pl_thick", "1.5") +
+          '<label for="plD">' + esc(t("dosage")) + '<select id="plD"><option value="250">250</option><option value="300" selected>300</option><option value="350">350</option><option value="400">400</option></select></label>' +
+          field("plP", "waste", "10") +
+          '<label for="plB">' + esc(t("bag_kg")) + '<select id="plB"><option value="50" selected>50 kg</option><option value="25">25 kg</option></select></label>' +
+        "</div>" +
+        '<button class="btn-primary" id="plGo" type="button">' + esc(t("compute")) + '</button><div class="result" id="plRes"></div></div>' +
+
+      // Carrelage
+      '<div class="card"><h2>🔲 ' + esc(t("c_ti_t")) + "</h2><p>" + esc(t("c_ti_d")) + "</p>" +
+        '<div class="form-row">' +
+          field("tiA", "ti_area", "20") + field("tiL", "ti_len", "60") + field("tiW", "ti_wid", "60") +
+          field("tiJ", "ti_joint", "3") + field("tiT", "ti_thick", "9") + field("tiP", "waste", "10") +
+          field("tiB", "ti_box", "1.44") +
+        "</div>" +
+        '<button class="btn-primary" id="tiGo" type="button">' + esc(t("compute")) + '</button><div class="result" id="tiRes"></div></div>' +
+
       "</div>";
 
     document.getElementById("cGo").onclick = function () {
@@ -396,6 +423,63 @@
       if (r.volume !== null) rows.push([t("r_vol"), fmt(r.volume, 3) + " m³"]);
       showResult("gRes", resultTable(rows));
     };
+
+    document.getElementById("stGo").onclick = function () {
+      var r = window.SMCalc.stairs({ height: num("stH"), width: num("stW"), slab: num("stS") });
+      if (!r) return toast(t("invalid"));
+      showResult("stRes", resultTable([
+        [t("r_st_risers"), fmt(r.risers, 0)],
+        [t("r_st_riser"), fmt(r.riser * 100, 1) + " cm"],
+        [t("r_st_tread"), fmt(r.tread * 100, 1) + " cm"],
+        [t("r_st_blondel"), fmt(r.blondel * 100, 1) + " cm"],
+        [t("r_st_run"), fmt(r.run, 2) + " m"],
+        [t("r_st_angle"), fmt(r.angle, 1) + "°"],
+        [t("r_st_volume"), fmt(r.volume, 3) + " m³"]
+      ]));
+    };
+
+    document.getElementById("plGo").onclick = function () {
+      var r = window.SMCalc.plaster({ area: num("plA"), thick: num("plT"), dosage: num("plD"), waste: num("plP"), bag: num("plB") });
+      if (!r) return toast(t("invalid"));
+      showResult("plRes", resultTable([
+        [t("r_mortar"), fmt(r.mortar, 3) + " m³"],
+        [t("r_cement"), fmt(r.cement, 0) + " kg"],
+        [t("r_bags"), fmt(r.bags, 0)],
+        [t("r_sand"), fmt(r.sand, 2) + " m³"]
+      ]));
+    };
+
+    document.getElementById("tiGo").onclick = function () {
+      var box = num("tiB");
+      var r = window.SMCalc.tiling({ area: num("tiA"), tileL: num("tiL"), tileW: num("tiW"), joint: num("tiJ"), thick: num("tiT"), waste: num("tiP"), boxM2: isNaN(box) ? 0 : box });
+      if (!r) return toast(t("invalid"));
+      var rows = [[t("r_ti_tiles"), fmt(r.tiles, 0)]];
+      if (r.boxes !== null) rows.push([t("r_ti_boxes"), fmt(r.boxes, 0)]);
+      rows.push([t("r_ti_adhesive"), fmt(r.adhesive, 0) + " kg (" + fmt(r.adhesiveBags, 0) + " × 25 kg)"]);
+      rows.push([t("r_ti_grout"), fmt(r.grout, 1) + " kg"]);
+      showResult("tiRes", resultTable(rows));
+    };
+  }
+
+  // ----- Partager -----
+  function shareApp() {
+    var url = window.location.origin;
+    var msg = t("share_msg") + " " + url;
+    try {
+      if (piReady && window.Pi && typeof window.Pi.openShareDialog === "function") {
+        window.Pi.openShareDialog("StructuMate", msg);
+        return;
+      }
+    } catch (e) { /* on passe aux solutions de repli */ }
+    if (navigator.share) {
+      navigator.share({ title: "StructuMate", text: t("share_msg"), url: url }).catch(function () {});
+      return;
+    }
+    try {
+      navigator.clipboard.writeText(url).then(function () { toast(t("share_copied")); });
+    } catch (e) {
+      toast(url);
+    }
   }
 
   // ----- Services -----
@@ -878,6 +962,12 @@
   document.getElementById("loginBtn").onclick = function () {
     if (!user) login().catch(function () {});
   };
+  document.addEventListener("click", function (ev) {
+    var el = ev.target.closest ? ev.target.closest("[data-share]") : null;
+    if (!el) return;
+    ev.preventDefault();
+    shareApp();
+  });
   window.addEventListener("hashchange", render);
   render();
 })();
