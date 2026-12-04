@@ -288,6 +288,90 @@
     box.classList.add("show");
   }
 
+  // ----- Épures (SVG) -----
+  function diagramSVG(o) {
+    // o: { L, segs: [{ x: [], hi: [], lo: [] }], supports: [x], fixed: [x], title, unit, down (bool: positive drawn downward), color, ends (bool: label segment ends) }
+    var W = 640, H = 190, padL = 34, padR = 34, top = 46, hh = 112;
+    var all = [0];
+    o.segs.forEach(function (sg) { all = all.concat(sg.hi, sg.lo); });
+    var vmax = Math.max.apply(null, all), vmin = Math.min.apply(null, all);
+    if (vmax - vmin < 1e-9) { vmax += 1; vmin -= 1; }
+    function X(x) { return padL + x / o.L * (W - padL - padR); }
+    function Y(v) { return o.down ? top + (v - vmin) / (vmax - vmin) * hh : top + (vmax - v) / (vmax - vmin) * hh; }
+    var y0 = Y(0), out = [];
+    out.push('<svg class="diag" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' + esc(o.title) + '">');
+    out.push('<text x="' + padL + '" y="18" class="diag-title">' + esc(o.title) + "</text>");
+    o.segs.forEach(function (sg) {
+      [sg.hi, sg.lo].forEach(function (arr, idx) {
+        if (idx === 1 && arr === sg.hi) return;
+        var d = "M" + X(sg.x[0]).toFixed(1) + "," + y0.toFixed(1);
+        for (var i = 0; i < sg.x.length; i++) d += " L" + X(sg.x[i]).toFixed(1) + "," + Y(arr[i]).toFixed(1);
+        d += " L" + X(sg.x[sg.x.length - 1]).toFixed(1) + "," + y0.toFixed(1) + " Z";
+        out.push('<path d="' + d + '" fill="' + o.color + '" fill-opacity="0.22" stroke="' + o.color + '" stroke-width="1.6"/>');
+      });
+    });
+    out.push('<line x1="' + X(0) + '" y1="' + y0 + '" x2="' + X(o.L) + '" y2="' + y0 + '" stroke="#1c2430" stroke-width="2"/>');
+    (o.supports || []).forEach(function (x) {
+      var cx = X(x);
+      if ((o.fixed || []).indexOf(x) >= 0) {
+        out.push('<line x1="' + cx + '" y1="' + (y0 - 12) + '" x2="' + cx + '" y2="' + (y0 + 12) + '" stroke="#1c2430" stroke-width="3"/>');
+      } else {
+        out.push('<path d="M' + cx + "," + y0 + " l-6,10 l12,0 Z" + '" fill="#1c2430"/>');
+      }
+    });
+    // labels
+    var labels = [];
+    function lab(x, v) {
+      if (Math.abs(v) < 0.02 * (vmax - vmin)) return;
+      var px = X(x), py = Y(v), above = o.down ? v < 0 : v > 0;
+      var ty = above ? py - 5 : py + 13;
+      for (var k = 0; k < labels.length; k++) if (Math.abs(labels[k][0] - px) < 46 && Math.abs(labels[k][1] - ty) < 12) return;
+      labels.push([px, ty]);
+      var anchor = px < 60 ? "start" : (px > W - 60 ? "end" : "middle");
+      out.push('<text x="' + px.toFixed(1) + '" y="' + ty.toFixed(1) + '" text-anchor="' + anchor + '" class="diag-val">' + esc(fmt(v, 1)) + "</text>");
+    }
+    o.segs.forEach(function (sg) {
+      var n = sg.x.length;
+      if (o.ends) {
+        lab(sg.x[0], sg.hi[0]); lab(sg.x[n - 1], sg.lo[n - 1]);
+        if (sg.hi[0] !== sg.lo[0]) lab(sg.x[0], sg.lo[0]);
+        if (sg.hi[n - 1] !== sg.lo[n - 1]) lab(sg.x[n - 1], sg.hi[n - 1]);
+      } else {
+        var iMax = 0, iMin = 0;
+        for (var i = 0; i < n; i++) { if (sg.hi[i] > sg.hi[iMax]) iMax = i; if (sg.lo[i] < sg.lo[iMin]) iMin = i; }
+        lab(sg.x[iMax], sg.hi[iMax]); lab(sg.x[iMin], sg.lo[iMin]);
+      }
+    });
+    out.push('<text x="' + (W - padR) + '" y="18" text-anchor="end" class="diag-unit">' + esc(o.unit) + "</text>");
+    out.push("</svg>");
+    return out.join("");
+  }
+
+  function beamEpures(type, spans, gTot, q) {
+    var html = '<div class="epures"><h3>' + esc(t("ep_title")) + "</h3>";
+    [["ELU", 1.35, 1.5], ["ELS", 1, 1]].forEach(function (st) {
+      var e = window.SMCalc.beamEnvelope({ type: type, spans: spans, g: gTot, q: q, gG: st[1], gQ: st[2] });
+      var mSegs = e.segs.map(function (sg) { return { x: sg.x, hi: sg.Mmax, lo: type === "continuous" ? sg.Mmin : sg.Mmax }; });
+      var vSegs = e.segs.map(function (sg) { return { x: sg.x, hi: sg.Vmax, lo: type === "continuous" ? sg.Vmin : sg.Vmax }; });
+      var common = { L: e.L, supports: e.supports, fixed: e.fixedEnds };
+      html += diagramSVG(Object.assign({ segs: mSegs, title: t("ep_M") + " — " + st[0], unit: "kN·m", down: true, color: "#1e5fa8" }, common));
+      html += diagramSVG(Object.assign({ segs: vSegs, title: t("ep_T") + " — " + st[0], unit: "kN", down: false, color: "#d9822b", ends: true }, common));
+    });
+    html += '<p class="small">' + esc(t("ep_N_beam")) + " " + esc(t("ep_conv")) + (type === "continuous" ? " " + esc(t("ep_env")) : "") + "</p></div>";
+    return html;
+  }
+
+  function columnEpureN(l0, Nu, Ns, ppU, ppS) {
+    var html = '<div class="epures"><h3>' + esc(t("ep_title_col")) + "</h3>";
+    [["ELU", Nu, ppU], ["ELS", Ns, ppS]].forEach(function (st) {
+      var x = [], v = [], NP = 10;
+      for (var i = 0; i <= NP; i++) { var z = l0 * i / NP; x.push(z); v.push(st[1] - st[2] * (l0 - z)); }
+      html += diagramSVG({ L: l0, segs: [{ x: x, hi: v, lo: v }], supports: [], title: t("ep_N") + " — " + st[0], unit: "kN", down: false, color: "#0e9f6e", ends: true });
+    });
+    html += '<p class="small">' + esc(t("ep_col_note")) + "</p></div>";
+    return html;
+  }
+
   function viewCalc(el) {
     var dosages = [150, 250, 300, 350, 400];
     el.innerHTML =
@@ -697,6 +781,7 @@
       var html = resultTable(rows);
       if (!r.ok) html += '<p class="small">⚠️ ' + esc(t("bm_too_small")) + "</p>";
       if (!r.shearOk) html += '<p class="small">⚠️ ' + esc(t("bm_shear_warn")) + "</p>";
+      html += beamEpures("continuous", sp, num("bmG") + r.pp, num("bmQ"));
       showResult("bmRes", html);
     }
     document.getElementById("bmGo").onclick = function () {
@@ -716,7 +801,7 @@
       rows.push([t("r_bm_Vu"), fmt(r.Vu, 1) + " kN"]);
       if (!r.ok) {
         rows.push([t("r_bm_mu"), fmt(r.mu, 3) + " > " + fmt(r.muLim, 3) + " ⚠️"]);
-        var h1 = resultTable(rows) + '<p class="small">⚠️ ' + esc(t("bm_too_small")) + "</p>";
+        var h1 = resultTable(rows) + '<p class="small">⚠️ ' + esc(t("bm_too_small")) + "</p>" + beamEpures(sup, [num("bmL")], num("bmG") + r.pp, num("bmQ"));
         return showResult("bmRes", h1);
       }
       rows.push([t("r_bm_mu"), fmt(r.mu, 3) + " ≤ " + fmt(r.muLim, 3) + " ✅"]);
@@ -731,6 +816,7 @@
       var html = resultTable(rows);
       if (!r.shearOk) html += '<p class="small">⚠️ ' + esc(t("bm_shear_warn")) + "</p>";
       if (!r.deflExempt && r.deflection > r.limit) html += '<p class="small">⚠️ ' + esc(t("bm_defl_warn")) + "</p>";
+      html += beamEpures(sup, [num("bmL")], num("bmG") + r.pp, num("bmQ"));
       showResult("bmRes", html);
     };
 
@@ -814,7 +900,8 @@
         [t("r_fd_vol"), fmt(r.volume, 3) + " m³"],
         [t("r_co_kg"), "≈ " + fmt(r.steelKg, 1) + " kg"]
       );
-      showResult("coRes", resultTable(rows));
+      var ppCol = 25 * r.B;
+      showResult("coRes", resultTable(rows) + columnEpureN(num("coL"), r.Nu, num("coG") + num("coQ"), 1.35 * ppCol, ppCol));
     };
 
     document.getElementById("slGo").onclick = function () {

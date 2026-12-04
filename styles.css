@@ -232,3 +232,11 @@ label.check input { width: auto; margin: 0; }
 .calc-list > .card { scroll-margin-top: 130px; }
 .hero-new { margin: 12px 0 0; font-size: 0.95rem; }
 .badge-new { display: inline-block; background: #f5b301; color: #1e3a5f; font-weight: 700; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; border-radius: 6px; padding: 2px 8px; margin-right: 6px; }
+
+/* v2.4: épures */
+.epures { margin-top: 14px; }
+.epures h3 { font-size: 1rem; margin: 6px 0 4px; color: var(--ink); }
+svg.diag { width: 100%; height: auto; display: block; background: #fff; border: 1px solid #e3e8ef; border-radius: 8px; margin: 6px 0; }
+svg.diag .diag-title { font-size: 13px; font-weight: 700; fill: #1c2430; }
+svg.diag .diag-unit { font-size: 11px; fill: #6b7685; }
+svg.diag .diag-val { font-size: 11px; font-weight: 600; fill: #1c2430; }

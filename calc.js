@@ -502,6 +502,46 @@
     return res;
   }
 
+  // ----- Épures M et T (diagrammes) -----
+  function beamEnvelope(p) {
+    // p: type, spans [m], g (kN/m incl. self-weight), q (kN/m), gG, gQ (load factors)
+    // returns { L, supports: [x], segs: [{ x: [], Mmax: [], Mmin: [], Vmax: [], Vmin: [] }] } (global x)
+    var L = p.spans, n = L.length, NP = 48, G = p.gG * p.g, Q = p.gQ * p.q, w = G + Q;
+    var segs = [], x0 = 0, sup = [0];
+    if (p.type !== "continuous") {
+      var l = L[0], seg = { x: [], Mmax: [], Mmin: [], Vmax: [], Vmin: [] };
+      for (var t = 0; t <= NP; t++) {
+        var x = l * t / NP, M, V;
+        if (p.type === "cantilever") { M = -w * (l - x) * (l - x) / 2; V = w * (l - x); }
+        else if (p.type === "fixed") { M = w * x * (l - x) / 2 - w * l * l / 12; V = w * (l / 2 - x); }
+        else { M = w * x * (l - x) / 2; V = w * (l / 2 - x); }
+        seg.x.push(x); seg.Mmax.push(M); seg.Mmin.push(M); seg.Vmax.push(V); seg.Vmin.push(V);
+      }
+      return { L: l, supports: p.type === "cantilever" ? [0] : [0, l], fixedEnds: p.type === "fixed" ? [0, l] : (p.type === "cantilever" ? [0] : []), segs: [seg] };
+    }
+    var inf = [];
+    for (var k = 0; k < n; k++) inf.push(supportMoments(L, L.map(function (_, i) { return i === k ? 1 : 0; })));
+    for (var i = 0; i < n; i++) {
+      var sg = { x: [], Mmax: [], Mmin: [], Vmax: [], Vmin: [] };
+      for (t = 0; t <= NP; t++) {
+        x = L[i] * t / NP;
+        var ms = 0, mp = 0, mn = 0, vs = 0, vp = 0, vn = 0;
+        for (k = 0; k < n; k++) {
+          var Mi = inf[k][i], Mj = inf[k][i + 1];
+          var m = (k === i ? x * (L[i] - x) / 2 : 0) + Mi * (1 - x / L[i]) + Mj * x / L[i];
+          var v = (k === i ? L[i] / 2 - x : 0) + (Mj - Mi) / L[i];
+          ms += m; if (m > 0) mp += m; else mn += m;
+          vs += v; if (v > 0) vp += v; else vn += v;
+        }
+        sg.x.push(x0 + x);
+        sg.Mmax.push(G * ms + Q * mp); sg.Mmin.push(G * ms + Q * mn);
+        sg.Vmax.push(G * vs + Q * vp); sg.Vmin.push(G * vs + Q * vn);
+      }
+      segs.push(sg); x0 += L[i]; sup.push(x0);
+    }
+    return { L: x0, supports: sup, fixedEnds: [], segs: segs };
+  }
+
   function piles(p) {
     // p: N (service load, kN), D (m), L (m), qp (MPa, unit tip resistance),
     //    qs (kPa, mean unit skin friction), Fp, Fs (safety factors), fc (MPa)
@@ -645,7 +685,7 @@
     };
   }
 
-  var api = { concrete: concrete, masonry: masonry, steel: steel, geometry: geometry, stairs: stairs, spiral: spiral, footing: footing, piles: piles, beam: beam, slab: slab, column: column, continuousBeam: continuousBeam, columnBending: columnBending, plaster: plaster, tiling: tiling, BLOCKS: BLOCKS };
+  var api = { concrete: concrete, masonry: masonry, steel: steel, geometry: geometry, stairs: stairs, spiral: spiral, footing: footing, piles: piles, beam: beam, slab: slab, column: column, continuousBeam: continuousBeam, beamEnvelope: beamEnvelope, columnBending: columnBending, plaster: plaster, tiling: tiling, BLOCKS: BLOCKS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.SMCalc = api;
 })(typeof window !== "undefined" ? window : globalThis);
