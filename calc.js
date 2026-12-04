@@ -570,6 +570,34 @@
     return { ok: true, G: G, pu: pu, M0: M0, As: As, Ar: Ar, Ac: Ac, main: mM, dist: mR, top: mC, eMin: p.span / 30, span: p.span };
   }
 
+  function spiralSteel(p) {
+    // p: spiral() result + slab (m), q (kN/m2), fc, fe
+    if (!p || !positive([p.slab, p.fc, p.fe]) || !(p.q >= 0)) return null;
+    if (p.solidCore && p.r0 >= 0.10) {
+      // each step cantilevers from the concrete core
+      var gAvg = Math.max(0.15, p.theta * (p.R + p.r0) / 2), w = p.width;
+      var heq = p.slab + p.riser / 2, d = heq - 0.03;
+      var G = 25 * heq + 1.0, pu = 1.35 * G + 1.5 * p.q;
+      var M = pu * gAvg * w * w / 2, V = pu * gAvg * w;
+      var bs = bendingSteel(M, gAvg, d, p.fc, p.fe);
+      if (!bs.ok) return { ok: false, mode: "core" };
+      var Amin = 0.23 * gAvg * d * (0.6 + 0.06 * p.fc) / p.fe * 1e4;
+      var As = Math.max(bs.As, Amin), bars = beamBars(As, gAvg);
+      return { ok: true, mode: "core", M: M, V: V, As: As, bars: bars, gAvg: gAvg, heq: heq,
+        dist: { phi: 8, spacing: 0.20 }, coreBars: { n: Math.max(6, Math.ceil(0.01 * Math.PI * p.r0 * p.r0 * 1e4 / barArea(12))), phi: 12 } };
+    }
+    var ss = stairSteel({ span: p.walkLength, riser: p.riser, tread: p.tread, slab: p.slab, q: p.q, fc: p.fc, fe: p.fe });
+    if (!ss) return null;
+    ss.mode = "helix";
+    return ss;
+  }
+
+  function pileCage(p) {
+    // p: D (m), bars {n, phi}, L (m)
+    var phiT = p.bars.phi <= 20 ? 8 : 10;
+    return { phiT: phiT, sHead: 0.10, sRun: Math.min(0.25, 15 * p.bars.phi / 1000), headLen: Math.max(2 * p.D, 1.0), anchor: 40 * p.bars.phi / 1000 };
+  }
+
   function piles(p) {
     // p: N (service load, kN), D (m), L (m), qp (MPa, unit tip resistance),
     //    qs (kPa, mean unit skin friction), Fp, Fs (safety factors), fc (MPa)
@@ -627,7 +655,8 @@
       treadInner: theta * r0, treadOuter: theta * R, walkRadius: rw,
       stepAngle: deg, rotation: total * 180 / Math.PI, turns: total / (2 * Math.PI),
       headroom: headroom, angle: Math.atan(h / g) * 180 / Math.PI,
-      stairVolume: slabVol + stepsVol, coreVolume: coreVol, volume: slabVol + stepsVol + coreVol
+      stairVolume: slabVol + stepsVol, coreVolume: coreVol, volume: slabVol + stepsVol + coreVol,
+      R: R, r0: r0, width: w, theta: theta, totalAngle: total, walkLength: rw * total, solidCore: !!p.solidCore
     };
   }
 
@@ -713,7 +742,7 @@
     };
   }
 
-  var api = { concrete: concrete, masonry: masonry, steel: steel, geometry: geometry, stairs: stairs, spiral: spiral, footing: footing, piles: piles, beam: beam, slab: slab, column: column, continuousBeam: continuousBeam, beamEnvelope: beamEnvelope, stairSteel: stairSteel, columnBending: columnBending, plaster: plaster, tiling: tiling, BLOCKS: BLOCKS };
+  var api = { concrete: concrete, masonry: masonry, steel: steel, geometry: geometry, stairs: stairs, spiral: spiral, footing: footing, piles: piles, beam: beam, slab: slab, column: column, continuousBeam: continuousBeam, beamEnvelope: beamEnvelope, stairSteel: stairSteel, spiralSteel: spiralSteel, pileCage: pileCage, columnBending: columnBending, plaster: plaster, tiling: tiling, BLOCKS: BLOCKS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.SMCalc = api;
 })(typeof window !== "undefined" ? window : globalThis);

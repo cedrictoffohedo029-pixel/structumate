@@ -711,7 +711,145 @@
     out += T_(x0 + 30, y0 + e + 44, t("rf_dist") + " HA" + o.dist.phi + " e = " + cm(o.dist.spacing), "start", "rf-lbl rf-blue");
     out += T_(x0 + 30, y0 + e + 60, t("rf_chap") + " HA" + o.top.phi + " e = " + cm(o.top.spacing), "start", "rf-lbl rf-orange");
     out += T_(xEnd + 30, yTop - 8, o.shapeTxt, "end", "rf-lbl");
-    return rfWrap([rfSvg(Math.max(640, xEnd + 70), y0 + e + 74, t("rf_stair_sec"), out)], t("rf_stair_note"));
+    return rfWrap([rfSvg(Math.max(640, xEnd + 70), y0 + e + 74, t("rf_stair_sec"), out),
+      stairCross(o.width, o.slab, o.riser, o.main, o.dist)], t("rf_stair_note"));
+  }
+
+  // ----- Coupe transversale d'une paillasse d'escalier -----
+  function stairCross(width, slab, riser, main, dist, title) {
+    var W = 330, sc = Math.min(260 / width, 90 / (slab + riser)), w = width * sc, e = Math.max(slab * sc, 14), rh = Math.max(riser * sc, 10);
+    var x = 50, y = 40 + rh, out = "";
+    out += R_(x, y - rh, w, rh, "#f6f7f9", RF.edge, 1, 0).replace("/>", ' stroke-dasharray="4 3"/>');
+    out += R_(x, y, w, e, RF.conc, RF.edge, 1.4);
+    var n = Math.max(3, Math.min(40, Math.round(width / main.spacing) + 1)), c = 6;
+    out += L_(x + c, y + e - c - 7, x + w - c, y + e - c - 7, RF.sec, 2);
+    for (var i = 0; i < n; i++) out += C_(x + c + 4 + (w - 2 * c - 8) * i / (n - 1), y + e - c - 2, 3.2, RF.main);
+    out += dimH(x, x + w, y + e + 18, m2(width)) + dimV(x - 14, y, y + e, cm(slab));
+    out += T_(x + w + 10, y + e - 2, "HA" + main.phi + " e = " + cm(main.spacing), "start", "rf-lbl rf-red");
+    out += T_(x + w + 10, y + e - 18, t("rf_dist") + " HA" + dist.phi + " e = " + cm(dist.spacing), "start", "rf-lbl rf-blue");
+    out += T_(x + w / 2, y - rh - 6, t("rf_step"), "middle", "rf-dim");
+    return rfSvg(W + 200, y + e + 34, title || t("rf_stair_cross"), out, true);
+  }
+
+  // ----- Escalier hélicoïdal -----
+  function drawSpiral(o) {
+    // o: { R, r0, theta, n, solidCore, ss (spiralSteel), slab, riser }
+    var cx = 170, cy = 160, Rp = 125, sc = Rp / o.R, rp = Math.max(o.r0 * sc, 8), out = "", svgs = [];
+    out += '<circle cx="' + cx + '" cy="' + cy + '" r="' + Rp + '" fill="' + RF.conc + '" stroke="' + RF.edge + '" stroke-width="1.4"/>';
+    out += '<circle cx="' + cx + '" cy="' + cy + '" r="' + rp + '" fill="' + (o.solidCore ? "#9aa6b5" : "#fff") + '" stroke="' + RF.edge + '" stroke-width="1.4"/>';
+    var perTurn = Math.min(o.n, Math.floor(2 * Math.PI / o.theta));
+    for (var k = 0; k <= perTurn; k++) {
+      var a = -Math.PI / 2 + k * o.theta;
+      out += L_(cx + rp * Math.cos(a), cy + rp * Math.sin(a), cx + Rp * Math.cos(a), cy + Rp * Math.sin(a), RF.edge, 0.9);
+    }
+    var ss = o.ss;
+    if (ss.mode === "core") {
+      for (k = 0; k < perTurn; k++) {
+        var am = -Math.PI / 2 + (k + 0.5) * o.theta;
+        out += L_(cx + rp * 0.4 * Math.cos(am), cy + rp * 0.4 * Math.sin(am), cx + (Rp - 6) * Math.cos(am), cy + (Rp - 6) * Math.sin(am), RF.main, 2);
+      }
+      [0.45, 0.75].forEach(function (f) {
+        var rr = rp + (Rp - rp) * f;
+        out += '<circle cx="' + cx + '" cy="' + cy + '" r="' + rr.toFixed(1) + '" fill="none" stroke="' + RF.sec + '" stroke-width="1.2" stroke-dasharray="5 3"/>';
+      });
+      for (k = 0; k < ss.coreBars.n; k++) { var ac = 2 * Math.PI * k / ss.coreBars.n; out += C_(cx + (rp - 5) * Math.cos(ac), cy + (rp - 5) * Math.sin(ac), 2.6, RF.main); }
+    } else {
+      var nArc = Math.max(3, Math.min(10, Math.round((o.R - o.r0) / ss.main.spacing)));
+      for (k = 0; k < nArc; k++) {
+        var rr2 = rp + 6 + (Rp - rp - 12) * k / (nArc - 1);
+        out += '<circle cx="' + cx + '" cy="' + cy + '" r="' + rr2.toFixed(1) + '" fill="none" stroke="' + RF.main + '" stroke-width="1.6"/>';
+      }
+      for (k = 0; k < perTurn; k++) {
+        var ar = -Math.PI / 2 + (k + 0.5) * o.theta;
+        out += L_(cx + (rp + 3) * Math.cos(ar), cy + (rp + 3) * Math.sin(ar), cx + (Rp - 3) * Math.cos(ar), cy + (Rp - 3) * Math.sin(ar), RF.sec, 1.1, "4 3");
+      }
+    }
+    out += dimH(cx - Rp, cx + Rp, cy + Rp + 18, "Ø " + m2(2 * o.R));
+    var lx = cx + Rp + 24;
+    if (ss.mode === "core") {
+      out += T_(lx, 60, barLbl(ss.bars) + " / " + t("rf_per_step"), "start", "rf-lbl rf-red");
+      out += T_(lx, 76, t("rf_top_cant"), "start", "rf-lbl rf-red");
+      out += T_(lx, 100, t("rf_dist") + " HA8 e = 20 cm", "start", "rf-lbl rf-blue");
+      out += T_(lx, 124, t("rf_core") + " : " + barLbl(ss.coreBars), "start", "rf-lbl"); out += T_(lx, 140, t("rf_min"), "start", "rf-lbl");
+    } else {
+      out += T_(lx, 60, t("rf_helix_main"), "start", "rf-lbl rf-red");
+      out += T_(lx, 76, "HA" + ss.main.phi + " e = " + cm(ss.main.spacing), "start", "rf-lbl rf-red");
+      out += T_(lx, 100, t("rf_radial") + " HA" + ss.dist.phi + " e = " + cm(ss.dist.spacing), "start", "rf-lbl rf-blue");
+    }
+    svgs.push(rfSvg(lx + 240, cy + Rp + 36, t("rf_spiral_plan"), out, true));
+    // radial section
+    var S = "", w = o.R - o.r0, s2 = 300 / w, sx = 110, sy = 70;
+    if (ss.mode === "core") {
+      var th = Math.max(ss.heq * s2, 22);
+      S += R_(sx - 50, sy - 40, 50, th + 90, "#9aa6b5", RF.edge, 1.2);
+      S += R_(sx, sy, 300, th, RF.conc, RF.edge, 1.4);
+      S += P_("M" + (sx - 30) + "," + (sy + 40) + " L" + (sx - 30) + "," + (sy + 7) + " L" + (sx + 294) + "," + (sy + 7) + " L" + (sx + 294) + "," + (sy + 18), RF.main, 2.4);
+      S += L_(sx - 10, sy + th - 7, sx + 294, sy + th - 7, RF.sec, 1.6);
+      for (k = 1; k < 4; k++) S += C_(sx + 300 * k / 4, sy + 12, 2.6, RF.sec);
+      S += dimH(sx, sx + 300, sy + th + 18, m2(w)) + dimV(sx + 316, sy, sy + th, cm(ss.heq));
+      S += T_(sx - 25, sy + th + 66, t("rf_core"), "middle", "rf-lbl");
+      S += T_(sx + 150, sy - 8, barLbl(ss.bars) + " " + t("rf_anch_core"), "middle", "rf-lbl rf-red");
+    } else {
+      var th2 = Math.max(o.slab * s2, 18);
+      S += R_(sx, sy, 300, th2, RF.conc, RF.edge, 1.4);
+      S += L_(sx + 6, sy + th2 - 12, sx + 294, sy + th2 - 12, RF.sec, 1.8);
+      var nd = Math.max(3, Math.min(20, Math.round(w / ss.main.spacing) + 1));
+      for (k = 0; k < nd; k++) S += C_(sx + 9 + 282 * k / (nd - 1), sy + th2 - 7, 3, RF.main);
+      S += dimH(sx, sx + 300, sy + th2 + 18, m2(w)) + dimV(sx - 14, sy, sy + th2, cm(o.slab));
+      S += T_(sx + 150, sy - 8, t("rf_helix_dots"), "middle", "rf-lbl rf-red");
+    }
+    svgs.push(rfSvg(500, sy + 150, t("rf_spiral_sec"), S, true));
+    return rfWrap(svgs, t(ss.mode === "core" ? "rf_spiral_note_core" : "rf_spiral_note_helix"));
+  }
+
+  // ----- Pieux -----
+  function drawPile(o) {
+    // o: { D, L, bars {n, phi}, cage (pileCage), n (number of piles) }
+    var svgs = [], cx = 140, cy = 120, Rp = 80, out = "";
+    out += '<circle cx="' + cx + '" cy="' + cy + '" r="' + Rp + '" fill="' + RF.conc + '" stroke="' + RF.edge + '" stroke-width="1.4"/>';
+    out += '<circle cx="' + cx + '" cy="' + cy + '" r="' + (Rp - 12) + '" fill="none" stroke="' + RF.stir + '" stroke-width="1.8"/>';
+    for (var k = 0; k < o.bars.n; k++) { var a = 2 * Math.PI * k / o.bars.n - Math.PI / 2; out += C_(cx + (Rp - 18) * Math.cos(a), cy + (Rp - 18) * Math.sin(a), 4.5, RF.main); }
+    out += dimH(cx - Rp, cx + Rp, cy + Rp + 18, "Ø " + cm(o.D));
+    out += T_(cx + Rp + 16, cy - 24, barLbl(o.bars), "start", "rf-lbl rf-red");
+    out += T_(cx + Rp + 16, cy - 6, t("rf_spiral_hoop") + " HA" + o.cage.phiT, "start", "rf-lbl rf-green");
+    out += T_(cx + Rp + 16, cy + 12, t("rf_cover") + " 7 cm", "start", "rf-lbl");
+    svgs.push(rfSvg(420, cy + Rp + 34, t("rf_pile_sec"), out, true));
+    // elevation
+    var E = "", ex = 120, ew = 44, ey = 70, eh = 300, capH = 40;
+    E += R_(ex - 50, ey - capH, ew + 100, capH, "#cfd6df", RF.edge, 1.2);
+    E += R_(ex, ey, ew, eh, RF.conc, RF.edge, 1.4);
+    var anch = Math.min(capH - 6, 30);
+    E += L_(ex + 8, ey - anch, ex + 8, ey + eh - 8, RF.main, 2.2) + L_(ex + ew - 8, ey - anch, ex + ew - 8, ey + eh - 8, RF.main, 2.2);
+    var headPx = Math.min(eh * 0.4, o.cage.headLen / o.L * eh), yy = ey + 4;
+    while (yy < ey + eh - 8) {
+      E += L_(ex + 4, yy, ex + ew - 4, yy + 4, RF.stir, 1.1);
+      yy += (yy - ey < headPx) ? 6 : 14;
+    }
+    E += dimV(ex - 16, ey, ey + eh, m2(o.L));
+    E += L_(ex + ew + 6, ey, ex + ew + 6, ey + headPx, RF.stir, 1) ;
+    E += T_(ex + ew + 58, ey - capH + 24, t("rf_pile_cap"), "start", "rf-lbl");
+    E += T_(ex + ew + 58, ey + 6, t("rf_pile_anchor") + " ≥ " + cm(o.cage.anchor), "start", "rf-lbl rf-red");
+    E += T_(ex + ew + 14, ey + 30, t("rf_spiral_hoop") + " HA" + o.cage.phiT + " e = " + cm(o.cage.sHead), "start", "rf-lbl rf-green");
+    E += T_(ex + ew + 14, ey + 46, t("rf_head_zone") + " " + m2(o.cage.headLen), "start", "rf-lbl rf-green");
+    E += T_(ex + ew + 14, ey + headPx + 40, t("rf_spiral_hoop") + " HA" + o.cage.phiT + " e = " + cm(o.cage.sRun), "start", "rf-lbl rf-green");
+    E += T_(ex + ew + 14, ey + eh / 2 + 60, barLbl(o.bars) + " " + t("rf_full_len"), "start", "rf-lbl rf-red");
+    svgs.push(rfSvg(500, ey + eh + 24, t("rf_pile_elev"), E, true));
+    // group plan
+    if (o.n > 1) {
+      var P = "", nCol = Math.ceil(Math.sqrt(o.n)), nRow = Math.ceil(o.n / nCol), sp = 3 * o.D, ed = 0.75 * o.D;
+      var Wc = (nCol - 1) * sp + 2 * ed, Hc = (nRow - 1) * sp + 2 * ed, s3 = Math.min(260 / Wc, 180 / Hc), px0 = 60, py0 = 40;
+      P += R_(px0, py0, Wc * s3, Hc * s3, "#e6ebf1", RF.edge, 1.4);
+      for (k = 0; k < o.n; k++) {
+        var ci = k % nCol, ri = Math.floor(k / nCol);
+        P += '<circle cx="' + (px0 + (ed + ci * sp) * s3).toFixed(1) + '" cy="' + (py0 + (ed + ri * sp) * s3).toFixed(1) + '" r="' + (o.D / 2 * s3).toFixed(1) + '" fill="' + RF.conc + '" stroke="' + RF.ink + '" stroke-width="1.2"/>';
+      }
+      if (nCol > 1) P += dimH(px0 + ed * s3, px0 + (ed + sp) * s3, py0 + Hc * s3 + 16, "3 D = " + m2(sp));
+      P += T_(px0 + Wc * s3 + 14, py0 + 16, o.n + " " + t("rf_piles"), "start", "rf-lbl");
+      P += T_(px0 + Wc * s3 + 14, py0 + 32, t("rf_cap_dims") + " " + m2(Wc) + " × " + m2(Hc), "start", "rf-lbl");
+      P += T_(px0 + Wc * s3 + 14, py0 + 48, t("rf_edge") + " " + m2(ed), "start", "rf-lbl");
+      svgs.push(rfSvg(560, py0 + Hc * s3 + 40, t("rf_group_plan"), P, true));
+    }
+    return rfWrap(svgs, t("rf_pile_note"));
   }
 
   function viewCalc(el) {
@@ -789,7 +927,7 @@
       // Escalier hélicoïdal
       '<div class="card"><h2>🌀 ' + esc(t("c_sp_t")) + "</h2><p>" + esc(t("c_sp_d")) + "</p>" +
         '<div class="form-row">' +
-          field("spH", "st_height", "3") + field("spD", "sp_outer", "2.4") + field("spI", "sp_inner", "0.3") + field("spS", "st_slab", "0.15") +
+          field("spH", "st_height", "3") + field("spD", "sp_outer", "2.4") + field("spI", "sp_inner", "0.3") + field("spS", "st_slab", "0.15") + field("spQ", "st_q", "2.5") +
         "</div>" +
         '<label class="check"><input type="checkbox" id="spCore" checked> ' + esc(t("sp_core")) + "</label>" +
         '<p class="small">' + esc(t("sp_hint")) + "</p>" +
@@ -1006,7 +1144,7 @@
         );
         extra = drawStairs({
           n1: r.landing ? r.flight1 : r.risers, n2: r.landing ? r.flight2 : 0, riser: r.riser, tread: r.tread,
-          landing: r.landing ? r.landingLength : 0, slab: num("stS"), main: ss.main, dist: ss.dist, top: ss.top,
+          landing: r.landing ? r.landingLength : 0, slab: num("stS"), main: ss.main, dist: ss.dist, top: ss.top, width: num("stW"),
           shapeTxt: (v === "L" || v === "U") ? t("rf_unfolded") : ""
         });
       } else if (ss) {
@@ -1037,6 +1175,24 @@
       rows.push([t("r_st_volume_total"), fmt(r.volume, 3) + " m³"]);
       var html = resultTable(rows);
       if (clear < 2) html += '<p class="small">⚠️ ' + esc(t("sp_warn_clear")) + "</p>";
+      var ss = window.SMCalc.spiralSteel(Object.assign({}, r, { slab: num("spS"), q: num("spQ"), fc: 25, fe: 500 }));
+      if (ss && ss.ok) {
+        var srows = ss.mode === "core" ? [
+          [t("r_sp_model"), t("r_sp_model_core")],
+          [t("r_sp_Mstep"), fmt(ss.M, 2) + " kN·m"],
+          [t("r_sp_As_step"), fmt(ss.As, 2) + " cm² → " + barLbl(ss.bars)],
+          [t("r_sp_core_bars"), barLbl(ss.coreBars) + " " + t("rf_min")]
+        ] : [
+          [t("r_sp_model"), t("r_sp_model_helix")],
+          [t("r_st_span"), fmt(ss.span, 2) + " m"],
+          [t("r_st_M0"), fmt(ss.M0, 1) + " kN·m/m"],
+          [t("r_st_main"), fmt(ss.As, 2) + " cm²/m → HA" + ss.main.phi + " e = " + cm(ss.main.spacing)],
+          [t("r_st_dist"), fmt(ss.Ar, 2) + " cm²/m → HA" + ss.dist.phi + " e = " + cm(ss.dist.spacing)]
+        ];
+        html += resultTable(srows) + drawSpiral({ R: r.R, r0: r.r0, theta: r.theta, n: r.risers - 1, solidCore: r.solidCore, ss: ss, slab: num("spS"), riser: r.riser });
+      } else if (ss) {
+        html += '<p class="small">⚠️ ' + esc(t("sp_steel_fail")) + "</p>";
+      }
       showResult("spRes", html);
     };
 
@@ -1337,6 +1493,8 @@
       ];
       var html = resultTable(rows);
       if (r.n > 1) html += '<p class="small">ℹ️ ' + esc(t("pi_cap")) + "</p>";
+      var cage = window.SMCalc.pileCage({ D: num("piD"), bars: r.bars, L: num("piL") });
+      html += drawPile({ D: num("piD"), L: num("piL"), bars: r.bars, cage: cage, n: r.n });
       showResult("piRes", html);
     };
 
