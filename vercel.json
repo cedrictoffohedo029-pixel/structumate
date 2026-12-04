@@ -1,5 +1,8 @@
 {
   "rewrites": [
     { "source": "/validation-key.txt", "destination": "/api/validation-key" }
+  ],
+  "crons": [
+    { "path": "/api/keepalive", "schedule": "0 6 * * *" }
   ]
 }
