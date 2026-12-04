@@ -344,6 +344,9 @@
         '<div class="form-row">' +
           field("stH", "st_height", "3") + field("stW", "st_width", "1.2") + field("stS", "st_slab", "0.15") +
         "</div>" +
+        '<label class="check"><input type="checkbox" id="stLd"> ' + esc(t("st_landing")) + "</label>" +
+        '<div class="form-row" id="stLdBox" style="display:none">' + field("stLdD", "st_landing_depth", "1.2") + "</div>" +
+        '<p class="small">' + esc(t("st_landing_hint")) + "</p>" +
         '<button class="btn-primary" id="stGo" type="button">' + esc(t("compute")) + '</button><div class="result" id="stRes"></div></div>' +
 
       // Enduit
@@ -424,18 +427,31 @@
       showResult("gRes", resultTable(rows));
     };
 
+    var stLd = document.getElementById("stLd");
+    stLd.onchange = function () {
+      document.getElementById("stLdBox").style.display = stLd.checked ? "grid" : "none";
+    };
     document.getElementById("stGo").onclick = function () {
-      var r = window.SMCalc.stairs({ height: num("stH"), width: num("stW"), slab: num("stS") });
+      var r = window.SMCalc.stairs({
+        height: num("stH"), width: num("stW"), slab: num("stS"),
+        landing: stLd.checked, landingDepth: num("stLdD")
+      });
       if (!r) return toast(t("invalid"));
-      showResult("stRes", resultTable([
-        [t("r_st_risers"), fmt(r.risers, 0)],
+      var rows = [[t("r_st_risers"), fmt(r.risers, 0)]];
+      if (r.landing) rows.push([t("r_st_flights"), fmt(r.flight1, 0) + " + " + fmt(r.flight2, 0)]);
+      rows.push(
         [t("r_st_riser"), fmt(r.riser * 100, 1) + " cm"],
         [t("r_st_tread"), fmt(r.tread * 100, 1) + " cm"],
         [t("r_st_blondel"), fmt(r.blondel * 100, 1) + " cm"],
         [t("r_st_run"), fmt(r.run, 2) + " m"],
-        [t("r_st_angle"), fmt(r.angle, 1) + "°"],
-        [t("r_st_volume"), fmt(r.volume, 3) + " m³"]
-      ]));
+        [t("r_st_angle"), fmt(r.angle, 1) + "°"]
+      );
+      if (r.landing) {
+        rows.push([t("r_st_landing_h"), fmt(r.landingHeight, 2) + " m"]);
+        rows.push([t("r_st_landing_v"), fmt(r.landingVolume, 3) + " m³"]);
+      }
+      rows.push([t(r.landing ? "r_st_volume_total" : "r_st_volume"), fmt(r.volume, 3) + " m³"]);
+      showResult("stRes", resultTable(rows));
     };
 
     document.getElementById("plGo").onclick = function () {

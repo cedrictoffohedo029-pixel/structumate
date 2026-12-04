@@ -86,22 +86,42 @@
   }
 
 
-  // Escalier droit : formule de Blondel 2h + g ≈ 0,63 m (valeurs indicatives)
+  // Escalier droit, avec palier intermédiaire en option.
+  // Formule de Blondel 2h + g ≈ 0,63 m (valeurs indicatives)
   function stairs(p) {
-    // p: height (m, hauteur à monter), width (m, emmarchement), slab (m, épaisseur de paillasse)
+    // p: height (m), width (m), slab (m), landing (bool), landingDepth (m)
     if (!positive([p.height, p.width, p.slab])) return null;
+    if (p.landing && !positive([p.landingDepth])) return null;
     var n = Math.max(2, Math.round(p.height / 0.17));
     var h = p.height / n;
     if (h > 0.19) { n = Math.ceil(p.height / 0.19); h = p.height / n; }
     var g = Math.min(0.32, Math.max(0.25, 0.63 - 2 * h));
-    var treads = n - 1;
-    var run = treads * g;
-    var inclined = Math.sqrt(run * run + p.height * p.height);
-    var volume = (inclined * p.slab + treads * (h * g / 2)) * p.width;
-    return {
-      risers: n, treads: treads, riser: h, tread: g, blondel: 2 * h + g,
-      run: run, angle: Math.atan(h / g) * 180 / Math.PI, volume: volume
-    };
+
+    function flight(risers) {
+      var treads = Math.max(0, risers - 1);
+      var run = treads * g;
+      var rise = risers * h;
+      var inclined = Math.sqrt(run * run + rise * rise);
+      return { risers: risers, treads: treads, run: run, volume: (inclined * p.slab + treads * (h * g / 2)) * p.width };
+    }
+
+    var res = { risers: n, riser: h, tread: g, blondel: 2 * h + g, angle: Math.atan(h / g) * 180 / Math.PI, landing: !!p.landing };
+    if (!p.landing) {
+      var f = flight(n);
+      res.treads = f.treads; res.run = f.run; res.volume = f.volume;
+      return res;
+    }
+    if (n < 4) return null;
+    var n1 = Math.ceil(n / 2), n2 = n - n1;
+    var f1 = flight(n1), f2 = flight(n2);
+    var landingVol = p.landingDepth * p.width * p.slab;
+    res.flight1 = n1; res.flight2 = n2;
+    res.treads = f1.treads + f2.treads;
+    res.landingHeight = n1 * h;
+    res.landingVolume = landingVol;
+    res.run = f1.run + p.landingDepth + f2.run;
+    res.volume = f1.volume + f2.volume + landingVol;
+    return res;
   }
 
   // Enduit / crépi au mortier de ciment

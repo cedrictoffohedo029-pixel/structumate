@@ -222,3 +222,5 @@ table.plain td:last-child { text-align: right; font-weight: 700; }
 .review:first-of-type { border-top: 0; }
 .card.admin { border: 2px dashed var(--navy-2); }
 input[type="file"] { padding: 8px; background: var(--concrete); }
+label.check { display: flex; align-items: center; gap: 8px; font-size: 0.95rem; color: var(--ink); margin: 6px 0 2px; cursor: pointer; }
+label.check input { width: auto; margin: 0; }
