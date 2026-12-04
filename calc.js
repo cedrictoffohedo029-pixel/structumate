@@ -168,6 +168,187 @@
     };
   }
 
+  // ----- Béton armé (BAEL 91, ELU, fissuration peu préjudiciable) -----
+  function bendingSteel(Mu, b, d, fc, fe) {
+    // Mu in kN.m, b and d in m -> As in cm2, or null if compression steel would be needed
+    var fbu = 0.85 * fc / 1.5, fsu = fe / 1.15;
+    var mu = (Mu / 1000) / (b * d * d * fbu);
+    var muLim = fe >= 500 ? 0.372 : 0.392;
+    if (mu > muLim) return { ok: false, mu: mu, muLim: muLim };
+    var alpha = 1.25 * (1 - Math.sqrt(1 - 2 * mu));
+    var z = d * (1 - 0.4 * alpha);
+    return { ok: true, mu: mu, muLim: muLim, As: (Mu / 1000) / (z * fsu) * 1e4, z: z };
+  }
+
+  // bars in one layer across a beam of width b (m): cover 3 cm + stirrup 8 mm
+  function beamBars(As, b) {
+    var list = [10, 12, 14, 16, 20, 25, 32];
+    var free = b - 2 * (0.03 + 0.008);
+    var one = null, two = null;
+    for (var i = 0; i < list.length; i++) {
+      var phi = list[i], a = barArea(phi), n = Math.max(2, Math.ceil(As / a - 1e-9));
+      var gap = Math.max(phi / 1000, 0.025);
+      var perLayer = Math.floor((free + gap) / (phi / 1000 + gap));
+      if (perLayer < 2) continue;
+      var opt = { n: n, phi: phi, area: n * a };
+      if (n <= perLayer) { if (!one || opt.area < one.area - 1e-9) { one = opt; one.layers = 1; } }
+      else if (n <= 2 * perLayer) { if (!two || opt.area < two.area - 1e-9) { two = opt; two.layers = 2; } }
+    }
+    if (one && (!two || two.area >= 0.9 * one.area)) return one;
+    return two || one;
+  }
+
+  function beam(p) {
+    // p: L (m), b, h (m), g, q (kN/m, g without self-weight), support "simple"|"fixed"|"cantilever", fc, fe (MPa)
+    if (!positive([p.L, p.b, p.h, p.fc, p.fe]) || !(p.g >= 0) || !(p.q >= 0)) return null;
+    if (p.h <= 0.10 || p.b < 0.10) return null;
+    var pp = 25 * p.b * p.h, G = p.g + pp;
+    var pu = 1.35 * G + 1.5 * p.q, ps = G + p.q, L = p.L;
+    var d = 0.9 * p.h, ft = 0.6 + 0.06 * p.fc;
+    var Mu, Ms, Mua = 0, Vu, kDef, limit;
+    var Ev = 3700 * Math.pow(p.fc, 1 / 3) * 1000;               // kPa (long term)
+    var I = p.b * Math.pow(p.h, 3) / 12;                         // gross section
+    if (p.support === "cantilever") {
+      Mu = pu * L * L / 2; Ms = ps * L * L / 2; Vu = pu * L;
+      var defl = ps * Math.pow(L, 4) / (8 * Ev * I); limit = L / 250;
+    } else if (p.support === "fixed") {
+      Mu = pu * L * L / 24; Mua = pu * L * L / 12; Ms = ps * L * L / 24; Vu = pu * L / 2;
+      defl = ps * Math.pow(L, 4) / (384 * Ev * I); limit = L <= 5 ? L / 500 : 0.005 + L / 1000;
+    } else {
+      Mu = pu * L * L / 8; Ms = ps * L * L / 8; Vu = pu * L / 2;
+      defl = 5 * ps * Math.pow(L, 4) / (384 * Ev * I); limit = L <= 5 ? L / 500 : 0.005 + L / 1000;
+    }
+    var bend = bendingSteel(Mu, p.b, d, p.fc, p.fe);
+    var bendA = Mua > 0 ? bendingSteel(Mua, p.b, d, p.fc, p.fe) : null;
+    var Amin = 0.23 * p.b * d * ft / p.fe * 1e4;
+    var res = {
+      pp: pp, pu: pu, ps: ps, Mu: Mu, Mua: Mua, Ms: Ms, Vu: Vu, d: d,
+      ok: bend.ok && (!bendA || bendA.ok), mu: bend.mu, muLim: bend.muLim,
+      Amin: Amin, slender: p.h / L, deflection: defl, limit: limit,
+      volume: p.b * p.h * L
+    };
+    if (bend.ok) { res.As = Math.max(bend.As, Amin); res.bars = beamBars(res.As, p.b); }
+    if (bendA && bendA.ok) { res.Asa = Math.max(bendA.As, Amin); res.barsA = beamBars(res.Asa, p.b); }
+    if (p.support === "cantilever") { res.top = true; }
+    // BAEL B.6.5.1: deflection check not required if all three hold
+    var M0 = p.support === "cantilever" ? Mu : pu * L * L / 8;
+    var c1 = p.h / L >= (p.support === "cantilever" ? 1 / 8 : 1 / 16);
+    var c2 = p.h / L >= Mu / (10 * M0) || p.support === "cantilever";
+    var c3 = res.As ? res.As / 1e4 / (p.b * d) <= 4.2 / p.fe : false;
+    res.deflExempt = c1 && c2 && c3;
+    // shear (straight stirrups, k = 1)
+    var tau = (Vu / 1000) / (p.b * d);
+    var tauLim = Math.min(0.2 * p.fc / 1.5, 5);
+    res.tau = tau; res.tauLim = tauLim; res.shearOk = tau <= tauLim;
+    var At = 2 * barArea(8) / 1e4;                               // 2 legs HA8 (m2)
+    var stMax = Math.min(0.9 * d, 0.40);
+    var need = (tau - 0.3 * ft) * p.b / (0.9 * p.fe / 1.15);      // At/st (m2/m)
+    var st = need > 0 ? At / need : stMax;
+    var stMin = At * p.fe / (0.4 * p.b);                          // At.fe/(b.st) >= 0.4 MPa
+    st = Math.min(st, stMax, stMin);
+    res.st = Math.floor(st * 100) / 100;
+    return res;
+  }
+
+  function slab(p) {
+    // p: Lx (short span, m), Ly (m), h (m), g (kN/m2 finishes), q (kN/m2), cont (bool: continuous panel), fc, fe
+    if (!positive([p.Lx, p.Ly, p.h, p.fc, p.fe]) || !(p.g >= 0) || !(p.q >= 0)) return null;
+    var Lx = Math.min(p.Lx, p.Ly), Ly = Math.max(p.Lx, p.Ly);
+    var alpha = Lx / Ly, twoWay = alpha >= 0.4;
+    var pp = 25 * p.h, G = p.g + pp, pu = 1.35 * G + 1.5 * p.q;
+    var d = p.h - 0.03;
+    if (d <= 0.04) return { ok: false, h: p.h, hMin: Lx / (twoWay ? (p.cont ? 40 : 30) : (p.cont ? 30 : 20)) };
+    var M0x, M0y;
+    if (twoWay) {
+      var mux = 1 / (8 * (1 + 2.4 * Math.pow(alpha, 3)));
+      var muy = Math.max(0.25, alpha * alpha * (1 - 0.95 * Math.pow(1 - alpha, 2)));
+      M0x = mux * pu * Lx * Lx; M0y = muy * M0x;
+    } else {
+      M0x = pu * Lx * Lx / 8; M0y = 0;
+    }
+    var kSpan = p.cont ? 0.75 : 1, kSup = p.cont ? 0.5 : 0.3;
+    var Mx = kSpan * M0x, My = kSpan * M0y, Ma = kSup * M0x;
+    var rho0 = p.fe >= 500 ? 0.0006 : 0.0008;
+    var AyMin = rho0 * 1 * p.h * 1e4;
+    var AxMin = twoWay ? rho0 * (3 - alpha) / 2 * p.h * 1e4 : AyMin;
+    var bx = bendingSteel(Mx, 1, d, p.fc, p.fe);
+    var by = bendingSteel(My, 1, d - 0.01, p.fc, p.fe);
+    var ba = bendingSteel(Ma, 1, d, p.fc, p.fe);
+    if (!bx.ok || !by.ok || !ba.ok) return { ok: false, h: p.h, hMin: Lx / (twoWay ? (p.cont ? 40 : 30) : (p.cont ? 30 : 20)) };
+    var Ax = Math.max(bx.As, AxMin);
+    var Ay = twoWay ? Math.max(by.As, AyMin, Ax / 4) : Math.max(Ax / 4, AyMin);
+    var Aa = Math.max(ba.As, AyMin);
+    var eX = Math.min(3 * p.h, 0.33), eY = Math.min(4 * p.h, 0.45);
+    function mesh(As, eMax) {
+      var list = [8, 10, 12, 14, 16];
+      for (var i = 0; i < list.length; i++) {
+        var e = Math.min(eMax, barArea(list[i]) / As);
+        e = Math.floor(e * 100) / 100;
+        if (e >= 0.10) return { phi: list[i], spacing: e, area: barArea(list[i]) / e };
+      }
+      return null;
+    }
+    var mX = mesh(Ax, eX), mY = mesh(Ay, eY), mA = mesh(Aa, eX);
+    if (!mX || !mY || !mA) return { ok: false, h: p.h, hMin: Lx / (twoWay ? 30 : 20) };
+    // steel weight (kg), without laps: bars along x over width Ly + bars along y over width Lx + top support bars (0.2 Lx each side)
+    var steel = (mX.area * Ly * Lx + mY.area * Lx * Ly) * 1e-4 * 7850 +
+                (mA.area * 1e-4) * (2 * 0.25 * Lx) * (2 * Ly) * 7850;
+    return {
+      ok: true, twoWay: twoWay, alpha: alpha, Lx: Lx, Ly: Ly, pp: pp, pu: pu,
+      hMin: Lx / (twoWay ? (p.cont ? 40 : 30) : (p.cont ? 30 : 20)),
+      Mx: Mx, My: My, Ma: Ma, Ax: Ax, Ay: Ay, Aa: Aa, mX: mX, mY: mY, mA: mA,
+      volume: Lx * Ly * p.h, steel: steel, ratio: steel / (Lx * Ly * p.h)
+    };
+  }
+
+  function column(p) {
+    // p: shape "rect"|"circle", a, b (m) or D (m), l0 (m), k (buckling factor), G, Q (kN), fc, fe (MPa)
+    var circle = p.shape === "circle";
+    if (!positive([p.l0, p.k, p.fc, p.fe, p.G + p.Q]) || p.G < 0 || p.Q < 0) return null;
+    if (circle ? !positive([p.D]) : !positive([p.a, p.b])) return null;
+    var amin = circle ? p.D : Math.min(p.a, p.b), bmax = circle ? p.D : Math.max(p.a, p.b);
+    if (amin < 0.15) return null;
+    var Nu = 1.35 * p.G + 1.5 * p.Q;
+    var B = circle ? Math.PI * p.D * p.D / 4 : amin * bmax;
+    var Br = circle ? Math.PI * Math.pow(p.D - 0.02, 2) / 4 : (amin - 0.02) * (bmax - 0.02);
+    var i = circle ? p.D / 4 : amin / Math.sqrt(12);
+    var lf = p.k * p.l0, lam = lf / i;
+    var res = { Nu: Nu, B: B, Br: Br, lf: lf, lambda: lam, circle: circle };
+    if (lam > 70) { res.ok = false; res.reason = "slender"; return res; }
+    var alpha = lam <= 50 ? 0.85 / (1 + 0.2 * Math.pow(lam / 35, 2)) : 0.6 * Math.pow(50 / lam, 2);
+    var fsc = p.fe / 1.15;                                    // MPa
+    var Acalc = ((Nu / 1000) / alpha - Br * p.fc / (0.9 * 1.5)) / fsc * 1e4;   // cm2
+    var perim = circle ? Math.PI * p.D : 2 * (amin + bmax);
+    var Amin = Math.max(4 * perim, 0.002 * B * 1e4);
+    var Amax = 0.05 * B * 1e4;
+    var As = Math.max(Acalc, Amin);
+    res.alpha = alpha; res.Acalc = Acalc; res.Amin = Amin; res.Amax = Amax; res.As = As;
+    res.concreteOnly = Acalc <= 0;
+    if (As > Amax) { res.ok = false; res.reason = "steel"; return res; }
+    // bars: >= 4 (rect, corners) or 6 (circle); spacing between bars <= min(a + 10 cm, 40 cm)
+    var eMax = Math.min(amin + 0.10, 0.40);
+    var nMin = circle ? Math.max(6, Math.ceil(Math.PI * (p.D - 0.08) / eMax)) : Math.max(4, 2 * Math.ceil((bmax - 0.08) / eMax) + 2 * Math.ceil((amin - 0.08) / eMax));
+    var list = [12, 14, 16, 20, 25, 32], pick = null;
+    var square = !circle && Math.abs(amin - bmax) < 1e-9;
+    var usable = circle ? Math.PI * (p.D - 0.08) : 2 * (amin + bmax - 0.16);   // bar centre line
+    for (var k = 0; k < list.length; k++) {
+      var phi = list[k], n = Math.max(nMin, Math.ceil(As / barArea(phi) - 1e-9));
+      if (square) n = Math.ceil(n / 4) * 4; else if (!circle && n % 2) n++;
+      var nFit = Math.floor(usable / (phi / 1000 + Math.max(phi / 1000, 0.025)));
+      if (n > nFit) continue;
+      var opt = { n: n, phi: phi, area: n * barArea(phi) };
+      if (!pick || opt.area < pick.area - 1e-9) pick = opt;
+    }
+    if (!pick) { res.ok = false; res.reason = "steel"; return res; }
+    var phiT = pick.phi <= 20 ? 6 : 8;
+    var st = Math.min(15 * pick.phi / 1000, 0.40, amin + 0.10);
+    res.ok = true; res.bars = pick; res.phiT = phiT; res.st = Math.floor(st * 100) / 100;
+    res.ratio = pick.area / (B * 1e4) * 100;
+    res.volume = B * p.l0;
+    res.steelKg = (pick.area * 1e-4 * p.l0 * 1.1) * 7850;     // +10 % laps
+    return res;
+  }
+
   function piles(p) {
     // p: N (service load, kN), D (m), L (m), qp (MPa, unit tip resistance),
     //    qs (kPa, mean unit skin friction), Fp, Fs (safety factors), fc (MPa)
@@ -311,7 +492,7 @@
     };
   }
 
-  var api = { concrete: concrete, masonry: masonry, steel: steel, geometry: geometry, stairs: stairs, spiral: spiral, footing: footing, piles: piles, plaster: plaster, tiling: tiling, BLOCKS: BLOCKS };
+  var api = { concrete: concrete, masonry: masonry, steel: steel, geometry: geometry, stairs: stairs, spiral: spiral, footing: footing, piles: piles, beam: beam, slab: slab, column: column, plaster: plaster, tiling: tiling, BLOCKS: BLOCKS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.SMCalc = api;
 })(typeof window !== "undefined" ? window : globalThis);

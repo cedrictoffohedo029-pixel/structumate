@@ -251,6 +251,7 @@
         '<a class="btn-primary" style="display:inline-block;text-decoration:none;margin:0 8px 8px 0" href="#/calc">' + esc(t("hero_cta_calc")) + "</a>" +
         '<a class="btn-secondary" style="display:inline-block;text-decoration:none;margin:0 8px 8px 0" href="#/services">' + esc(t("hero_cta_services")) + "</a>" +
         '<button class="btn-ghost" type="button" data-share>📤 ' + esc(t("share")) + "</button>" +
+        '<p class="hero-new"><span class="badge-new">' + esc(t("new_badge")) + "</span> " + esc(t("hero_new")) + "</p>" +
       "</section>" +
       "<h2>" + esc(t("home_why")) + "</h2>" +
       '<div class="grid">' +
@@ -293,6 +294,7 @@
       "<h1>" + esc(t("calc_title")) + "</h1>" +
       '<p class="lead">' + esc(t("calc_lead")) + "</p>" +
       '<div class="notice">⚠️ ' + esc(t("calc_disclaimer")) + "</div>" +
+      '<div class="calc-index" id="calcIndex"></div>' +
       '<div class="calc-list">' +
 
       // Béton
@@ -381,6 +383,48 @@
         '<p class="small" id="fdHint">' + esc(t("fd_hint_pad")) + "</p>" +
         '<button class="btn-primary" id="fdGo" type="button">' + esc(t("compute")) + '</button><div class="result" id="fdRes"></div></div>' +
 
+      // Poutre BA
+      '<div class="card"><h2>📏 ' + esc(t("c_bm_t")) + "</h2><p>" + esc(t("c_bm_d")) + "</p>" +
+        '<div class="form-row">' +
+          '<label for="bmS">' + esc(t("bm_support")) + '<select id="bmS"><option value="simple">' + esc(t("bm_simple")) + '</option><option value="fixed">' + esc(t("bm_fixed")) + '</option><option value="cantilever">' + esc(t("bm_cant")) + "</option></select></label>" +
+          field("bmL", "bm_L", "5") + field("bmB", "bm_b", "0.2") + field("bmH", "bm_h", "0.5") +
+        "</div>" +
+        '<div class="form-row">' +
+          field("bmG", "bm_g", "15") + field("bmQ", "bm_q", "8") + field("bmFc", "pi_fc", "25") +
+          '<label for="bmFe">' + esc(t("fd_fe")) + '<select id="bmFe"><option value="500" selected>HA Fe E500</option><option value="400">HA Fe E400</option></select></label>' +
+        "</div>" +
+        '<p class="small">' + esc(t("bm_hint")) + "</p>" +
+        '<button class="btn-primary" id="bmGo" type="button">' + esc(t("compute")) + '</button><div class="result" id="bmRes"></div></div>' +
+
+      // Poteau BA
+      '<div class="card"><h2>🏢 ' + esc(t("c_co_t")) + "</h2><p>" + esc(t("c_co_d")) + "</p>" +
+        '<div class="form-row">' +
+          '<label for="coS">' + esc(t("shape")) + '<select id="coS"><option value="rect">' + esc(t("co_rect")) + '</option><option value="circle">' + esc(t("co_circle")) + "</option></select></label>" +
+          '<span id="coRect" style="display:contents">' + field("coA", "co_a", "0.25") + field("coB", "co_b", "0.25") + "</span>" +
+          '<span id="coCirc" style="display:none">' + field("coD", "co_D", "0.3") + "</span>" +
+          field("coL", "co_l0", "3") +
+          '<label for="coK">' + esc(t("co_k")) + '<select id="coK"><option value="0.7" selected>' + esc(t("co_k07")) + '</option><option value="1">' + esc(t("co_k1")) + '</option><option value="2">' + esc(t("co_k2")) + "</option></select></label>" +
+        "</div>" +
+        '<div class="form-row">' +
+          field("coG", "fd_G", "600") + field("coQ", "fd_Q", "200") + field("coFc", "pi_fc", "25") +
+          '<label for="coFe">' + esc(t("fd_fe")) + '<select id="coFe"><option value="500" selected>HA Fe E500</option><option value="400">HA Fe E400</option></select></label>' +
+        "</div>" +
+        '<p class="small">' + esc(t("co_hint")) + "</p>" +
+        '<button class="btn-primary" id="coGo" type="button">' + esc(t("compute")) + '</button><div class="result" id="coRes"></div></div>' +
+
+      // Dalle BA
+      '<div class="card"><h2>⬜ ' + esc(t("c_sl_t")) + "</h2><p>" + esc(t("c_sl_d")) + "</p>" +
+        '<div class="form-row">' +
+          field("slX", "sl_Lx", "4") + field("slY", "sl_Ly", "5") + field("slH", "sl_h", "0.15") +
+          '<label for="slC">' + esc(t("sl_cont")) + '<select id="slC"><option value="0">' + esc(t("sl_iso")) + '</option><option value="1">' + esc(t("sl_contin")) + "</option></select></label>" +
+        "</div>" +
+        '<div class="form-row">' +
+          field("slG", "sl_g", "1.5") + field("slQ", "sl_q", "2.5") + field("slFc", "pi_fc", "25") +
+          '<label for="slFe">' + esc(t("fd_fe")) + '<select id="slFe"><option value="500" selected>HA Fe E500</option><option value="400">HA Fe E400</option></select></label>' +
+        "</div>" +
+        '<p class="small">' + esc(t("sl_hint")) + "</p>" +
+        '<button class="btn-primary" id="slGo" type="button">' + esc(t("compute")) + '</button><div class="result" id="slRes"></div></div>' +
+
       // Pieux
       '<div class="card"><h2>⬇️ ' + esc(t("c_pi_t")) + "</h2><p>" + esc(t("c_pi_d")) + "</p>" +
         '<div class="form-row">' +
@@ -412,6 +456,17 @@
         '<button class="btn-primary" id="tiGo" type="button">' + esc(t("compute")) + '</button><div class="result" id="tiRes"></div></div>' +
 
       "</div>";
+
+    var idxBox = document.getElementById("calcIndex");
+    Array.prototype.forEach.call(el.querySelectorAll(".calc-list > .card"), function (c, k) {
+      var h2 = c.querySelector("h2");
+      if (!h2) return;
+      c.id = "calc-" + k;
+      var chip = document.createElement("button");
+      chip.type = "button"; chip.className = "chip"; chip.textContent = h2.textContent;
+      chip.onclick = function () { c.scrollIntoView({ behavior: "smooth", block: "start" }); };
+      idxBox.appendChild(chip);
+    });
 
     document.getElementById("cGo").onclick = function () {
       var r = window.SMCalc.concrete({
@@ -592,6 +647,107 @@
       }
       rows.push([t("r_fd_blind"), fmt(r.blinding, 3) + " m³"]);
       showResult("fdRes", resultTable(rows));
+    };
+
+    function barsTxt(b) {
+      return b.n + " HA" + b.phi + (b.layers === 2 ? " " + t("r_bm_2layers") : "");
+    }
+    document.getElementById("bmGo").onclick = function () {
+      var sup = document.getElementById("bmS").value;
+      var r = window.SMCalc.beam({
+        L: num("bmL"), b: num("bmB"), h: num("bmH"), g: num("bmG"), q: num("bmQ"),
+        support: sup, fc: num("bmFc"), fe: num("bmFe")
+      });
+      if (!r) return toast(t("invalid"));
+      var rows = [
+        [t("r_bm_pp"), fmt(r.pp, 2) + " kN/m"],
+        [t("r_bm_pu"), fmt(r.pu, 2) + " kN/m"],
+        [t(sup === "cantilever" ? "r_bm_Mcant" : "r_bm_Mu"), fmt(r.Mu, 1) + " kN·m"]
+      ];
+      if (r.Mua > 0) rows.push([t("r_bm_Mua"), fmt(r.Mua, 1) + " kN·m"]);
+      rows.push([t("r_bm_Vu"), fmt(r.Vu, 1) + " kN"]);
+      if (!r.ok) {
+        rows.push([t("r_bm_mu"), fmt(r.mu, 3) + " > " + fmt(r.muLim, 3) + " ⚠️"]);
+        var h1 = resultTable(rows) + '<p class="small">⚠️ ' + esc(t("bm_too_small")) + "</p>";
+        return showResult("bmRes", h1);
+      }
+      rows.push([t("r_bm_mu"), fmt(r.mu, 3) + " ≤ " + fmt(r.muLim, 3) + " ✅"]);
+      rows.push([t(sup === "cantilever" ? "r_bm_As_top" : "r_bm_As"), fmt(r.As, 2) + " cm² → " + barsTxt(r.bars) + " (" + fmt(r.bars.area, 2) + " cm²)"]);
+      if (r.Asa) rows.push([t("r_bm_Asa"), fmt(r.Asa, 2) + " cm² → " + barsTxt(r.barsA) + " (" + fmt(r.barsA.area, 2) + " cm²)"]);
+      rows.push([t("r_bm_Amin"), fmt(r.Amin, 2) + " cm²"]);
+      rows.push([t("r_bm_tau"), fmt(r.tau, 2) + " MPa " + (r.shearOk ? "≤ " : "> ") + fmt(r.tauLim, 2) + (r.shearOk ? " ✅" : " ⚠️")]);
+      rows.push([t("r_bm_st"), "HA8 " + t("r_bm_legs") + " e = " + fmt(r.st * 100, 0) + " cm"]);
+      if (r.deflExempt) rows.push([t("r_bm_defl"), t("r_bm_defl_ok") + " ✅"]);
+      else rows.push([t("r_bm_defl"), "≈ " + fmt(r.deflection * 100, 2) + " cm " + (r.deflection <= r.limit ? "≤ " : "> ") + fmt(r.limit * 100, 2) + " cm" + (r.deflection <= r.limit ? " ✅" : " ⚠️")]);
+      rows.push([t("r_fd_vol"), fmt(r.volume, 3) + " m³"]);
+      var html = resultTable(rows);
+      if (!r.shearOk) html += '<p class="small">⚠️ ' + esc(t("bm_shear_warn")) + "</p>";
+      if (!r.deflExempt && r.deflection > r.limit) html += '<p class="small">⚠️ ' + esc(t("bm_defl_warn")) + "</p>";
+      showResult("bmRes", html);
+    };
+
+    var coS = document.getElementById("coS");
+    coS.onchange = function () {
+      var c = coS.value === "circle";
+      document.getElementById("coRect").style.display = c ? "none" : "contents";
+      document.getElementById("coCirc").style.display = c ? "contents" : "none";
+    };
+    document.getElementById("coGo").onclick = function () {
+      var r = window.SMCalc.column({
+        shape: coS.value, a: num("coA"), b: num("coB"), D: num("coD"), l0: num("coL"), k: num("coK"),
+        G: num("coG"), Q: num("coQ"), fc: num("coFc"), fe: num("coFe")
+      });
+      if (!r) return toast(t("co_invalid"));
+      var rows = [
+        [t("r_fd_Nu"), fmt(r.Nu, 1) + " kN"],
+        [t("r_co_lf"), fmt(r.lf, 2) + " m"],
+        [t("r_co_lambda"), fmt(r.lambda, 1) + (r.lambda <= 70 ? " ≤ 70 ✅" : " > 70 ⚠️")]
+      ];
+      if (!r.ok) {
+        var msg = r.reason === "slender" ? t("co_slender") : t("co_steel");
+        if (r.reason === "steel") rows.push([t("r_co_Acalc"), fmt(r.As, 2) + " cm² > " + fmt(r.Amax, 2) + " cm² (5 %) ⚠️"]);
+        return showResult("coRes", resultTable(rows) + '<p class="small">⚠️ ' + esc(msg) + "</p>");
+      }
+      rows.push(
+        [t("r_co_alpha"), fmt(r.alpha, 3)],
+        [t("r_co_Br"), fmt(r.Br * 1e4, 0) + " cm²"],
+        [t("r_co_Acalc"), r.concreteOnly ? t("r_co_none") : fmt(r.Acalc, 2) + " cm²"],
+        [t("r_co_Amin"), fmt(r.Amin, 2) + " cm²"],
+        [t("r_co_As"), r.bars.n + " HA" + r.bars.phi + " (" + fmt(r.bars.area, 2) + " cm², " + fmt(r.ratio, 2) + " %)"],
+        [t("r_co_ties"), "HA" + r.phiT + " e = " + fmt(r.st * 100, 0) + " cm"],
+        [t("r_fd_vol"), fmt(r.volume, 3) + " m³"],
+        [t("r_co_kg"), "≈ " + fmt(r.steelKg, 1) + " kg"]
+      );
+      showResult("coRes", resultTable(rows));
+    };
+
+    document.getElementById("slGo").onclick = function () {
+      var r = window.SMCalc.slab({
+        Lx: num("slX"), Ly: num("slY"), h: num("slH"), g: num("slG"), q: num("slQ"),
+        cont: document.getElementById("slC").value === "1", fc: num("slFc"), fe: num("slFe")
+      });
+      if (!r) return toast(t("invalid"));
+      if (!r.ok) {
+        return showResult("slRes", '<p class="small">⚠️ ' + esc(t("sl_too_thin")) + " " + fmt(r.hMin * 100, 0) + " cm.</p>");
+      }
+      function m(x) { return "HA" + x.phi + " e = " + fmt(x.spacing * 100, 0) + " cm"; }
+      var rows = [
+        [t("r_sl_type"), t(r.twoWay ? "r_sl_two" : "r_sl_one") + " (α = " + fmt(r.alpha, 2) + ")"],
+        [t("r_sl_hmin"), fmt(r.hMin * 100, 0) + " cm " + (num("slH") >= r.hMin - 1e-9 ? "✅" : "⚠️")],
+        [t("r_bm_pp"), fmt(r.pp, 2) + " kN/m²"],
+        [t("r_bm_pu"), fmt(r.pu, 2) + " kN/m²"],
+        [t("r_sl_Mx"), fmt(r.Mx, 2) + " kN·m/m"]
+      ];
+      if (r.twoWay) rows.push([t("r_sl_My"), fmt(r.My, 2) + " kN·m/m"]);
+      rows.push(
+        [t("r_sl_Ma"), fmt(r.Ma, 2) + " kN·m/m"],
+        [t("r_sl_Ax"), fmt(r.Ax, 2) + " cm²/m → " + m(r.mX)],
+        [t(r.twoWay ? "r_sl_Ay" : "r_sl_Ar"), fmt(r.Ay, 2) + " cm²/m → " + m(r.mY)],
+        [t("r_sl_Aa"), fmt(r.Aa, 2) + " cm²/m → " + m(r.mA)],
+        [t("r_fd_vol"), fmt(r.volume, 3) + " m³"],
+        [t("r_sl_steel"), "≈ " + fmt(r.steel, 0) + " kg (" + fmt(r.ratio, 0) + " kg/m³)"]
+      );
+      showResult("slRes", resultTable(rows));
     };
 
     document.getElementById("piGo").onclick = function () {

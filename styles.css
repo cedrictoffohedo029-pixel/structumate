@@ -224,3 +224,11 @@ table.plain td:last-child { text-align: right; font-weight: 700; }
 input[type="file"] { padding: 8px; background: var(--concrete); }
 label.check { display: flex; align-items: center; gap: 8px; font-size: 0.95rem; color: var(--ink); margin: 6px 0 2px; cursor: pointer; }
 label.check input { width: auto; margin: 0; }
+
+/* v2.3: calculator index + new badge */
+.calc-index { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 18px; }
+.calc-index .chip { background: #fff; border: 1px solid #d5dbe3; border-radius: 999px; padding: 6px 12px; font-size: 0.88rem; color: var(--ink); cursor: pointer; width: auto; margin: 0; font-weight: 500; }
+.calc-index .chip:hover { border-color: var(--green, #16a06a); color: var(--green, #16a06a); }
+.calc-list > .card { scroll-margin-top: 130px; }
+.hero-new { margin: 12px 0 0; font-size: 0.95rem; }
+.badge-new { display: inline-block; background: #f5b301; color: #1e3a5f; font-weight: 700; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; border-radius: 6px; padding: 2px 8px; margin-right: 6px; }
