@@ -386,19 +386,22 @@
       // Poutre BA
       '<div class="card"><h2>📏 ' + esc(t("c_bm_t")) + "</h2><p>" + esc(t("c_bm_d")) + "</p>" +
         '<div class="form-row">' +
-          '<label for="bmS">' + esc(t("bm_support")) + '<select id="bmS"><option value="simple">' + esc(t("bm_simple")) + '</option><option value="fixed">' + esc(t("bm_fixed")) + '</option><option value="cantilever">' + esc(t("bm_cant")) + "</option></select></label>" +
-          field("bmL", "bm_L", "5") + field("bmB", "bm_b", "0.2") + field("bmH", "bm_h", "0.5") +
+          '<label for="bmS">' + esc(t("bm_support")) + '<select id="bmS"><option value="simple">' + esc(t("bm_simple")) + '</option><option value="fixed">' + esc(t("bm_fixed")) + '</option><option value="cantilever">' + esc(t("bm_cant")) + '</option><option value="continuous">' + esc(t("bm_cont")) + "</option></select></label>" +
+          '<span id="bmLBox" style="display:contents">' + field("bmL", "bm_L", "5") + "</span>" +
+          '<span id="bmSpBox" style="display:none"><label for="bmSp">' + esc(t("bm_spans")) + '<input id="bmSp" type="text" inputmode="decimal" value="5 ; 4,5 ; 5"></label></span>' +
+          field("bmB", "bm_b", "0.2") + field("bmH", "bm_h", "0.5") +
         "</div>" +
         '<div class="form-row">' +
           field("bmG", "bm_g", "15") + field("bmQ", "bm_q", "8") + field("bmFc", "pi_fc", "25") +
           '<label for="bmFe">' + esc(t("fd_fe")) + '<select id="bmFe"><option value="500" selected>HA Fe E500</option><option value="400">HA Fe E400</option></select></label>' +
         "</div>" +
-        '<p class="small">' + esc(t("bm_hint")) + "</p>" +
+        '<p class="small" id="bmHint">' + esc(t("bm_hint")) + "</p>" +
         '<button class="btn-primary" id="bmGo" type="button">' + esc(t("compute")) + '</button><div class="result" id="bmRes"></div></div>' +
 
       // Poteau BA
       '<div class="card"><h2>🏢 ' + esc(t("c_co_t")) + "</h2><p>" + esc(t("c_co_d")) + "</p>" +
         '<div class="form-row">' +
+          '<label for="coM">' + esc(t("co_mode")) + '<select id="coM"><option value="axial">' + esc(t("co_axial")) + '</option><option value="bend">' + esc(t("co_bend")) + "</option></select></label>" +
           '<label for="coS">' + esc(t("shape")) + '<select id="coS"><option value="rect">' + esc(t("co_rect")) + '</option><option value="circle">' + esc(t("co_circle")) + "</option></select></label>" +
           '<span id="coRect" style="display:contents">' + field("coA", "co_a", "0.25") + field("coB", "co_b", "0.25") + "</span>" +
           '<span id="coCirc" style="display:none">' + field("coD", "co_D", "0.3") + "</span>" +
@@ -406,10 +409,12 @@
           '<label for="coK">' + esc(t("co_k")) + '<select id="coK"><option value="0.7" selected>' + esc(t("co_k07")) + '</option><option value="1">' + esc(t("co_k1")) + '</option><option value="2">' + esc(t("co_k2")) + "</option></select></label>" +
         "</div>" +
         '<div class="form-row">' +
-          field("coG", "fd_G", "600") + field("coQ", "fd_Q", "200") + field("coFc", "pi_fc", "25") +
+          '<span id="coGQ" style="display:contents">' + field("coG", "fd_G", "600") + field("coQ", "fd_Q", "200") + "</span>" +
+          '<span id="coNM" style="display:none">' + field("coNu", "co_Nu", "600") + field("coMu", "co_Mu", "120") + "</span>" +
+          field("coFc", "pi_fc", "25") +
           '<label for="coFe">' + esc(t("fd_fe")) + '<select id="coFe"><option value="500" selected>HA Fe E500</option><option value="400">HA Fe E400</option></select></label>' +
         "</div>" +
-        '<p class="small">' + esc(t("co_hint")) + "</p>" +
+        '<p class="small" id="coHint">' + esc(t("co_hint")) + "</p>" +
         '<button class="btn-primary" id="coGo" type="button">' + esc(t("compute")) + '</button><div class="result" id="coRes"></div></div>' +
 
       // Dalle BA
@@ -652,8 +657,51 @@
     function barsTxt(b) {
       return b.n + " HA" + b.phi + (b.layers === 2 ? " " + t("r_bm_2layers") : "");
     }
+    var bmS = document.getElementById("bmS");
+    bmS.onchange = function () {
+      var c = bmS.value === "continuous";
+      document.getElementById("bmLBox").style.display = c ? "none" : "contents";
+      document.getElementById("bmSpBox").style.display = c ? "contents" : "none";
+      document.getElementById("bmHint").textContent = t(c ? "bm_hint_cont" : "bm_hint");
+      document.getElementById("bmRes").innerHTML = "";
+      document.getElementById("bmRes").classList.remove("show");
+    };
+    function parseSpans(str) {
+      var parts = String(str || "").split(/[;\s\/]+/).filter(function (x) { return x !== ""; });
+      return parts.map(function (x) { return Number(x.replace(",", ".")); });
+    }
+    function contBeam() {
+      var sp = parseSpans(document.getElementById("bmSp").value);
+      var r = window.SMCalc.continuousBeam({
+        spans: sp, b: num("bmB"), h: num("bmH"), g: num("bmG"), q: num("bmQ"), fc: num("bmFc"), fe: num("bmFe")
+      });
+      if (!r) return toast(t("bm_spans_invalid"));
+      var rows = [
+        [t("r_bm_pp"), fmt(r.pp, 2) + " kN/m"],
+        [t("r_bm_pu"), fmt(r.pu, 2) + " kN/m"]
+      ];
+      r.spans.forEach(function (s, i) {
+        var label = t("r_bm_span") + " " + (i + 1) + " (" + fmt(s.L, 2) + " m)";
+        rows.push([label + " : M+", fmt(s.M, 1) + " kN·m" + (s.ok ? " → " + fmt(s.As, 2) + " cm² → " + barsTxt(s.bars) : " ⚠️")]);
+      });
+      r.sups.forEach(function (s) {
+        rows.push([t("r_bm_support") + " " + (s.j + 1) + " : M−", fmt(-s.M, 1) + " kN·m" + (s.ok ? " → " + fmt(s.As, 2) + " cm² → " + barsTxt(s.bars) + " " + t("r_bm_top") : " ⚠️")]);
+      });
+      rows.push([t("r_bm_Vmax"), fmt(r.Vmax, 1) + " kN"]);
+      rows.push([t("r_bm_tau"), fmt(r.tau, 2) + " MPa " + (r.shearOk ? "≤ " : "> ") + fmt(r.tauLim, 2) + (r.shearOk ? " ✅" : " ⚠️")]);
+      rows.push([t("r_bm_st"), "HA8 " + t("r_bm_legs") + " e = " + fmt(r.st * 100, 0) + " cm " + t("r_bm_near_sup")]);
+      rows.push([t("r_bm_R"), r.R.map(function (x) { return fmt(x, 0); }).join(" / ") + " kN"]);
+      var allDefl = r.spans.every(function (s) { return s.ok && s.deflOk; });
+      rows.push([t("r_bm_defl"), allDefl ? t("r_bm_defl_ok") + " ✅" : t("r_bm_defl_check") + " ⚠️"]);
+      rows.push([t("r_fd_vol"), fmt(r.volume, 3) + " m³ (" + fmt(r.length, 2) + " m)"]);
+      var html = resultTable(rows);
+      if (!r.ok) html += '<p class="small">⚠️ ' + esc(t("bm_too_small")) + "</p>";
+      if (!r.shearOk) html += '<p class="small">⚠️ ' + esc(t("bm_shear_warn")) + "</p>";
+      showResult("bmRes", html);
+    }
     document.getElementById("bmGo").onclick = function () {
       var sup = document.getElementById("bmS").value;
+      if (sup === "continuous") return contBeam();
       var r = window.SMCalc.beam({
         L: num("bmL"), b: num("bmB"), h: num("bmH"), g: num("bmG"), q: num("bmQ"),
         support: sup, fc: num("bmFc"), fe: num("bmFe")
@@ -686,13 +734,61 @@
       showResult("bmRes", html);
     };
 
-    var coS = document.getElementById("coS");
-    coS.onchange = function () {
+    var coS = document.getElementById("coS"), coM = document.getElementById("coM");
+    function coRefresh() {
+      var bend = coM.value === "bend";
+      if (bend) coS.value = "rect";
+      coS.disabled = bend;
       var c = coS.value === "circle";
       document.getElementById("coRect").style.display = c ? "none" : "contents";
       document.getElementById("coCirc").style.display = c ? "contents" : "none";
-    };
+      document.getElementById("coGQ").style.display = bend ? "none" : "contents";
+      document.getElementById("coNM").style.display = bend ? "contents" : "none";
+      setLabel("coA", bend ? "co_bw" : "co_a");
+      setLabel("coB", bend ? "co_hb" : "co_b");
+      if (bend) { document.getElementById("coA").value = "0.3"; document.getElementById("coB").value = "0.4"; }
+      else { document.getElementById("coA").value = "0.25"; document.getElementById("coB").value = "0.25"; }
+      document.getElementById("coHint").textContent = t(bend ? "co_hint_bend" : "co_hint");
+      document.getElementById("coRes").innerHTML = "";
+      document.getElementById("coRes").classList.remove("show");
+    }
+    coS.onchange = coRefresh;
+    coM.onchange = coRefresh;
+    function coBend() {
+      var r = window.SMCalc.columnBending({
+        b: num("coA"), h: num("coB"), l0: num("coL"), k: num("coK"),
+        Nu: num("coNu"), Mu: num("coMu"), fc: num("coFc"), fe: num("coFe")
+      });
+      if (!r) return toast(t("co_invalid"));
+      var simple = r.Nu === 0;
+      var rows = [
+        [t("r_co_case"), t(simple ? "r_co_simple" : "r_co_composed")],
+        [t("r_co_lf"), fmt(r.lf, 2) + " m"],
+        [t("r_co_lambda"), fmt(r.lambda, 1) + (r.lambda <= 70 ? " ≤ 70 ✅" : " > 70 ⚠️")]
+      ];
+      if (!simple) rows.push(
+        [t("r_co_e1"), fmt(r.e1 * 100, 1) + " cm"],
+        [t("r_co_ea"), fmt(r.ea * 100, 1) + " cm"],
+        [t("r_co_e2"), fmt(r.e2 * 100, 2) + " cm"]
+      );
+      rows.push([t("r_co_Mtot"), fmt(r.Mtot, 1) + " kN·m"]);
+      if (!r.ok) {
+        var msg = r.reason === "slender" ? t("co_slender_bend") : t("co_steel");
+        return showResult("coRes", resultTable(rows) + '<p class="small">⚠️ ' + esc(msg) + "</p>");
+      }
+      rows.push(
+        [t("r_co_Aface_calc"), r.Acalc > 0 ? fmt(r.Acalc, 2) + " cm²" : t("r_co_none")],
+        [t("r_co_Amin"), fmt(r.AminTot, 2) + " cm² " + t("r_co_total")],
+        [t("r_co_Aface"), barsTxt(r.bars) + " (" + fmt(r.bars.area, 2) + " cm²) " + t("r_co_each_face")],
+        [t("r_co_As"), (2 * r.bars.n) + " HA" + r.bars.phi + " (" + fmt(r.Atot, 2) + " cm², " + fmt(r.ratio, 2) + " %)"],
+        [t("r_co_ties"), "HA" + r.phiT + " e = " + fmt(r.st * 100, 0) + " cm"],
+        [t("r_fd_vol"), fmt(r.volume, 3) + " m³"],
+        [t("r_co_kg"), "≈ " + fmt(r.steelKg, 1) + " kg"]
+      );
+      showResult("coRes", resultTable(rows));
+    }
     document.getElementById("coGo").onclick = function () {
+      if (coM.value === "bend") return coBend();
       var r = window.SMCalc.column({
         shape: coS.value, a: num("coA"), b: num("coB"), D: num("coD"), l0: num("coL"), k: num("coK"),
         G: num("coG"), Q: num("coQ"), fc: num("coFc"), fe: num("coFe")

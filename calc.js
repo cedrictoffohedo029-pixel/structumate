@@ -349,6 +349,159 @@
     return res;
   }
 
+  // ----- Poutre continue (théorème des trois moments, EI constant, charges alternées) -----
+  function supportMoments(L, w) {
+    // L: spans, w: uniform load per span -> moments at supports 0..n (hogging negative)
+    var n = L.length, m = n - 1, M = new Array(n + 1).fill(0);
+    if (m < 1) return M;
+    var a = [], bb = [], c = [], d = [];
+    for (var j = 1; j <= m; j++) {
+      var Ll = L[j - 1], Lr = L[j];
+      a.push(Ll); bb.push(2 * (Ll + Lr)); c.push(Lr);
+      d.push(-(w[j - 1] * Ll * Ll * Ll + w[j] * Lr * Lr * Lr) / 4);
+    }
+    for (var i = 1; i < m; i++) { var f = a[i] / bb[i - 1]; bb[i] -= f * c[i - 1]; d[i] -= f * d[i - 1]; }
+    var x = new Array(m);
+    x[m - 1] = d[m - 1] / bb[m - 1];
+    for (i = m - 2; i >= 0; i--) x[i] = (d[i] - c[i] * x[i + 1]) / bb[i];
+    for (i = 0; i < m; i++) M[i + 1] = x[i];
+    return M;
+  }
+
+  function continuousBeam(p) {
+    // p: spans [m], b, h, g, q (kN/m), fc, fe
+    var L = p.spans;
+    if (!L || L.length < 2 || L.length > 8 || !positive(L) || !positive([p.b, p.h, p.fc, p.fe]) || !(p.g >= 0) || !(p.q >= 0)) return null;
+    var n = L.length, pp = 25 * p.b * p.h, G = 1.35 * (p.g + pp), Q = 1.5 * p.q;
+    var d = 0.9 * p.h, ft = 0.6 + 0.06 * p.fc, NP = 40;
+    // unit-load influence on each span k
+    var inf = [];
+    for (var k = 0; k < n; k++) {
+      var w = L.map(function (_, i) { return i === k ? 1 : 0; });
+      inf.push(supportMoments(L, w));
+    }
+    function mAt(k, i, x) {            // moment at x in span i due to unit load on span k
+      var Mi = inf[k][i], Mj = inf[k][i + 1], loc = (k === i) ? x * (L[i] - x) / 2 : 0;
+      return loc + Mi * (1 - x / L[i]) + Mj * x / L[i];
+    }
+    function vAt(k, i, side) {          // shear at left (0) or right (1) end of span i, unit load on span k
+      var Mi = inf[k][i], Mj = inf[k][i + 1], w0 = (k === i) ? L[i] / 2 : 0;
+      return side === 0 ? w0 + (Mj - Mi) / L[i] : -w0 + (Mj - Mi) / L[i];
+    }
+    var spans = [], sups = [], Vmax = 0;
+    for (var i = 0; i < n; i++) {
+      var best = 0, bx = 0;
+      for (var t = 1; t < NP; t++) {
+        var x = L[i] * t / NP, sum = 0, pos = 0;
+        for (k = 0; k < n; k++) { var mm = mAt(k, i, x); sum += mm; if (mm > 0) pos += mm; }
+        var Mmax = G * sum + Q * pos;
+        if (Mmax > best) { best = Mmax; bx = x; }
+      }
+      for (var side = 0; side < 2; side++) {
+        var vs = 0, vp = 0, vn = 0;
+        for (k = 0; k < n; k++) { var v = vAt(k, i, side); vs += v; if (v > 0) vp += v; else vn += v; }
+        Vmax = Math.max(Vmax, Math.abs(G * vs + Q * vp), Math.abs(G * vs + Q * vn));
+      }
+      spans.push({ L: L[i], M: best, x: bx });
+    }
+    var R = [];
+    for (var j = 0; j <= n; j++) {
+      var sumM = 0, neg = 0;
+      for (k = 0; k < n; k++) { var mj = inf[k][j]; sumM += mj; if (mj < 0) neg += mj; }
+      var Ms = G * sumM + Q * neg;
+      // reaction: shear right of span j-1 end + left of span j
+      var rs = 0, rp = 0;
+      for (k = 0; k < n; k++) {
+        var r = 0;
+        if (j > 0) r += -vAt(k, j - 1, 1);
+        if (j < n) r += vAt(k, j, 0);
+        rs += r; if (r > 0) rp += r;
+      }
+      R.push(G * rs + Q * rp);
+      if (j > 0 && j < n) sups.push({ j: j, M: Ms });
+    }
+    var Amin = 0.23 * p.b * d * ft / p.fe * 1e4, ok = true;
+    spans.forEach(function (s) {
+      var bs = bendingSteel(s.M, p.b, d, p.fc, p.fe);
+      if (!bs.ok) { ok = false; s.ok = false; return; }
+      s.ok = true; s.As = Math.max(bs.As, Amin); s.bars = beamBars(s.As, p.b);
+      var M0 = (G + Q) * s.L * s.L / 8;
+      s.deflOk = p.h / s.L >= 1 / 16 && p.h / s.L >= s.M / (10 * M0) && s.As / 1e4 / (p.b * d) <= 4.2 / p.fe;
+    });
+    sups.forEach(function (s) {
+      var bs = bendingSteel(-s.M, p.b, d, p.fc, p.fe);
+      if (!bs.ok) { ok = false; s.ok = false; return; }
+      s.ok = true; s.As = Math.max(bs.As, Amin); s.bars = beamBars(s.As, p.b);
+    });
+    var tau = (Vmax / 1000) / (p.b * d), tauLim = Math.min(0.2 * p.fc / 1.5, 5);
+    var At = 2 * barArea(8) / 1e4, need = (tau - 0.3 * ft) * p.b / (0.9 * p.fe / 1.15);
+    var st = Math.min(need > 0 ? At / need : 1, Math.min(0.9 * d, 0.40), At * p.fe / (0.4 * p.b));
+    var total = L.reduce(function (s0, v0) { return s0 + v0; }, 0);
+    return {
+      ok: ok, n: n, pp: pp, pu: G + Q, spans: spans, sups: sups, R: R, Vmax: Vmax,
+      tau: tau, tauLim: tauLim, shearOk: tau <= tauLim, st: Math.floor(st * 100) / 100,
+      Amin: Amin, volume: p.b * p.h * total, length: total
+    };
+  }
+
+  // ----- Poteau en flexion composée / simple (ELU, armatures symétriques) -----
+  function sectionCapacity(b, h, A, c, fc, fe, Nu) {
+    // A: steel per face (m2). Returns moment capacity (MN.m) for axial force Nu (MN, compression +), or null if Nu too large
+    var fbu = 0.85 * fc / 1.5, fsu = fe / 1.15, Es = 200000, d = h - c;
+    function sig(e) { return Math.max(-fsu, Math.min(fsu, Es * e)); }
+    function NM(y) {
+      var xc = Math.min(0.8 * y, h), Nc = b * xc * fbu, Mc = Nc * (h / 2 - xc / 2);
+      var ecu = y > h ? 0.002 * y / (y - 3 * h / 7) : 0.0035;      // pivot C for fully compressed section
+      var s1 = sig(ecu * (y - c) / y), s2 = sig(ecu * (y - d) / y);
+      return { N: Nc + A * (s1 + s2), M: Mc + A * (s1 - s2) * (h / 2 - c) };
+    }
+    var lo = 1e-5, hi = 50 * h;
+    if (NM(hi).N < Nu) return null;
+    if (NM(lo).N > Nu) return NM(lo).M;
+    for (var it = 0; it < 80; it++) { var mid = (lo + hi) / 2; if (NM(mid).N < Nu) lo = mid; else hi = mid; }
+    return NM((lo + hi) / 2).M;
+  }
+
+  function columnBending(p) {
+    // p: b (width), h (depth in bending plane), l0, k, Nu (kN), Mu (kN.m, first order), fc, fe
+    if (!positive([p.b, p.h, p.l0, p.k, p.fc, p.fe]) || !(p.Nu >= 0) || !(p.Mu >= 0) || p.Nu + p.Mu <= 0) return null;
+    if (Math.min(p.b, p.h) < 0.15) return null;
+    var c = 0.05, lf = p.k * p.l0, Nu = p.Nu, h = p.h;
+    var lambda = lf / (Math.min(p.b, h) / Math.sqrt(12));
+    var e1 = Nu > 0 ? p.Mu / Nu : 0;
+    var ea = Math.max(0.02, p.l0 / 250);
+    var e2 = Nu > 0 ? 3 * lf * lf * (2 + 0.5 * 2) / (1e4 * h) : 0;   // BAEL A.4.3.5, alpha = 0.5, phi = 2
+    var forfOk = lf / h <= Math.max(15, 20 * e1 / h);
+    var Mtot = Nu > 0 ? Nu * (e1 + ea + e2) : p.Mu;
+    var B = p.b * h, Amax = 0.05 * B, perim = 2 * (p.b + h);
+    var AminTot = Math.max(4 * perim / 1e4, 0.002 * B);
+    var need = function (A) {
+      var cap = sectionCapacity(p.b, h, A, c, p.fc, p.fe, Nu / 1000);
+      return cap !== null && cap >= Mtot / 1000 - 1e-9;
+    };
+    var res = { Nu: Nu, Mu1: p.Mu, e1: e1, ea: ea, e2: e2, Mtot: Mtot, lf: lf, lambda: lambda, forfOk: forfOk };
+    if (lambda > 70 || !forfOk) { res.ok = false; res.reason = "slender"; return res; }
+    var A;
+    if (need(0)) A = 0;
+    else if (!need(Amax / 2)) { res.ok = false; res.reason = "steel"; return res; }
+    else {
+      var lo = 0, hi = Amax / 2;
+      for (var it = 0; it < 60; it++) { var mid = (lo + hi) / 2; if (need(mid)) hi = mid; else lo = mid; }
+      A = hi;
+    }
+    var Aface = Math.max(A, AminTot / 2) * 1e4;                         // cm2 per face
+    var bars = beamBars(Aface, p.b);
+    if (bars.layers === 2) { res.ok = false; res.reason = "steel"; return res; }
+    var Atot = 2 * bars.area;
+    var phiT = bars.phi <= 20 ? 6 : 8;
+    var st = Math.min(15 * bars.phi / 1000, 0.40, Math.min(p.b, h) + 0.10);
+    res.ok = true; res.Acalc = A * 1e4; res.Aface = Aface; res.bars = bars; res.Atot = Atot;
+    res.AminTot = AminTot * 1e4; res.ratio = Atot / (B * 1e4) * 100;
+    res.phiT = phiT; res.st = Math.floor(st * 100) / 100; res.volume = B * p.l0;
+    res.steelKg = Atot * 1e-4 * p.l0 * 1.1 * 7850;
+    return res;
+  }
+
   function piles(p) {
     // p: N (service load, kN), D (m), L (m), qp (MPa, unit tip resistance),
     //    qs (kPa, mean unit skin friction), Fp, Fs (safety factors), fc (MPa)
@@ -492,7 +645,7 @@
     };
   }
 
-  var api = { concrete: concrete, masonry: masonry, steel: steel, geometry: geometry, stairs: stairs, spiral: spiral, footing: footing, piles: piles, beam: beam, slab: slab, column: column, plaster: plaster, tiling: tiling, BLOCKS: BLOCKS };
+  var api = { concrete: concrete, masonry: masonry, steel: steel, geometry: geometry, stairs: stairs, spiral: spiral, footing: footing, piles: piles, beam: beam, slab: slab, column: column, continuousBeam: continuousBeam, columnBending: columnBending, plaster: plaster, tiling: tiling, BLOCKS: BLOCKS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.SMCalc = api;
 })(typeof window !== "undefined" ? window : globalThis);
