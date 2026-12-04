@@ -88,10 +88,48 @@
 
   // Escalier droit, avec palier intermédiaire en option.
   // Formule de Blondel 2h + g ≈ 0,63 m (valeurs indicatives)
+  function spiral(p) {
+    // p: height (m), outer (outer diameter, m), inner (core / open-well diameter, m),
+    //    slab (m), solidCore (bool: concrete central column)
+    if (!positive([p.height, p.outer, p.slab])) return null;
+    var inner = isFinite(p.inner) && p.inner >= 0 ? p.inner : NaN;
+    if (isNaN(inner)) return null;
+    var R = p.outer / 2, r0 = inner / 2, w = R - r0;
+    if (w < 0.5) return null;
+    var n = Math.max(2, Math.round(p.height / 0.17));
+    var h = p.height / n;
+    if (h > 0.19) { n = Math.ceil(p.height / 0.19); h = p.height / n; }
+    var g = Math.min(0.32, Math.max(0.25, 0.63 - 2 * h));      // tread on walking line
+    var rw = r0 + (w > 1 ? 0.5 : w / 2);                        // walking line radius
+    var theta = g / rw;                                         // angle per step (rad)
+    var treads = n - 1;
+    var total = treads * theta;
+    var deg = theta * 180 / Math.PI;
+    var stepsPerTurn = 2 * Math.PI / theta;
+    var headroom = stepsPerTurn * h;                            // rise per full turn
+    // helicoidal slab: thickness x helicoid area between r0 and R, pitch c = h / theta
+    var c = h / theta;
+    function F(r) { var q = Math.sqrt(r * r + c * c); return (r * q + c * c * Math.log(r + q)) / 2; }
+    var slabVol = p.slab * total * (F(R) - F(r0));
+    var stepsVol = treads * (theta * (R * R - r0 * r0) / 2) * (h / 2);
+    var coreVol = p.solidCore ? Math.PI * r0 * r0 * p.height : 0;
+    return {
+      risers: n, riser: h, tread: g, blondel: 2 * h + g,
+      treadInner: theta * r0, treadOuter: theta * R, walkRadius: rw,
+      stepAngle: deg, rotation: total * 180 / Math.PI, turns: total / (2 * Math.PI),
+      headroom: headroom, angle: Math.atan(h / g) * 180 / Math.PI,
+      stairVolume: slabVol + stepsVol, coreVolume: coreVol, volume: slabVol + stepsVol + coreVol
+    };
+  }
+
   function stairs(p) {
-    // p: height (m), width (m), slab (m), landing (bool), landingDepth (m)
+    // p: height, width, slab (m); shape: "straight" | "landing" | "L" | "U"
+    //    landingDepth (m) for "landing" and "U"; gap (m, jour between flights) for "U"
+    var shape = p.shape || (p.landing ? "landing" : "straight");
     if (!positive([p.height, p.width, p.slab])) return null;
-    if (p.landing && !positive([p.landingDepth])) return null;
+    if ((shape === "landing" || shape === "U") && !positive([p.landingDepth])) return null;
+    var gap = shape === "U" ? (isFinite(p.gap) && p.gap >= 0 ? p.gap : NaN) : 0;
+    if (isNaN(gap)) return null;
     var n = Math.max(2, Math.round(p.height / 0.17));
     var h = p.height / n;
     if (h > 0.19) { n = Math.ceil(p.height / 0.19); h = p.height / n; }
@@ -105,8 +143,8 @@
       return { risers: risers, treads: treads, run: run, volume: (inclined * p.slab + treads * (h * g / 2)) * p.width };
     }
 
-    var res = { risers: n, riser: h, tread: g, blondel: 2 * h + g, angle: Math.atan(h / g) * 180 / Math.PI, landing: !!p.landing };
-    if (!p.landing) {
+    var res = { shape: shape, risers: n, riser: h, tread: g, blondel: 2 * h + g, angle: Math.atan(h / g) * 180 / Math.PI, landing: shape !== "straight" };
+    if (shape === "straight") {
       var f = flight(n);
       res.treads = f.treads; res.run = f.run; res.volume = f.volume;
       return res;
@@ -114,15 +152,29 @@
     if (n < 4) return null;
     var n1 = Math.ceil(n / 2), n2 = n - n1;
     var f1 = flight(n1), f2 = flight(n2);
-    var landingVol = p.landingDepth * p.width * p.slab;
+    var W = p.width, landLen, landWid;
+    if (shape === "landing") { landLen = p.landingDepth; landWid = W; }
+    else if (shape === "L") { landLen = W; landWid = W; }
+    else { landLen = p.landingDepth; landWid = 2 * W + gap; }
+    var landingVol = landLen * landWid * p.slab;
     res.flight1 = n1; res.flight2 = n2;
     res.treads = f1.treads + f2.treads;
     res.landingHeight = n1 * h;
+    res.landingLength = landLen; res.landingWidth = landWid;
     res.landingVolume = landingVol;
-    res.run = f1.run + p.landingDepth + f2.run;
     res.volume = f1.volume + f2.volume + landingVol;
+    if (shape === "landing") {
+      res.run = f1.run + landLen + f2.run;
+    } else if (shape === "L") {
+      res.footA = f1.run + W; res.footB = f2.run + W;   // footprint (m x m)
+      res.walk = f1.run + W + f2.run;                     // walking line length (approx.)
+    } else {
+      res.footA = Math.max(f1.run, f2.run) + landLen; res.footB = landWid;
+      res.walk = f1.run + landLen + f2.run;
+    }
     return res;
   }
+
 
   // Enduit / crépi au mortier de ciment
   function plaster(p) {
@@ -152,7 +204,7 @@
     };
   }
 
-  var api = { concrete: concrete, masonry: masonry, steel: steel, geometry: geometry, stairs: stairs, plaster: plaster, tiling: tiling, BLOCKS: BLOCKS };
+  var api = { concrete: concrete, masonry: masonry, steel: steel, geometry: geometry, stairs: stairs, spiral: spiral, plaster: plaster, tiling: tiling, BLOCKS: BLOCKS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.SMCalc = api;
 })(typeof window !== "undefined" ? window : globalThis);

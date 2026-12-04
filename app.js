@@ -344,10 +344,27 @@
         '<div class="form-row">' +
           field("stH", "st_height", "3") + field("stW", "st_width", "1.2") + field("stS", "st_slab", "0.15") +
         "</div>" +
-        '<label class="check"><input type="checkbox" id="stLd"> ' + esc(t("st_landing")) + "</label>" +
-        '<div class="form-row" id="stLdBox" style="display:none">' + field("stLdD", "st_landing_depth", "1.2") + "</div>" +
-        '<p class="small">' + esc(t("st_landing_hint")) + "</p>" +
+        '<div class="form-row">' +
+          '<label for="stShape">' + esc(t("st_shape")) + '<select id="stShape">' +
+            '<option value="straight">' + esc(t("st_shape_straight")) + '</option>' +
+            '<option value="landing">' + esc(t("st_shape_landing")) + '</option>' +
+            '<option value="L">' + esc(t("st_shape_L")) + '</option>' +
+            '<option value="U">' + esc(t("st_shape_U")) + '</option>' +
+          '</select></label>' +
+          '<span id="stLdBox" style="display:none">' + field("stLdD", "st_landing_depth", "1.2") + '</span>' +
+          '<span id="stGapBox" style="display:none">' + field("stGap", "st_gap", "0.1") + '</span>' +
+        "</div>" +
+        '<p class="small" id="stHint">' + esc(t("st_hint_straight")) + "</p>" +
         '<button class="btn-primary" id="stGo" type="button">' + esc(t("compute")) + '</button><div class="result" id="stRes"></div></div>' +
+
+      // Escalier hélicoïdal
+      '<div class="card"><h2>🌀 ' + esc(t("c_sp_t")) + "</h2><p>" + esc(t("c_sp_d")) + "</p>" +
+        '<div class="form-row">' +
+          field("spH", "st_height", "3") + field("spD", "sp_outer", "2.4") + field("spI", "sp_inner", "0.3") + field("spS", "st_slab", "0.15") +
+        "</div>" +
+        '<label class="check"><input type="checkbox" id="spCore" checked> ' + esc(t("sp_core")) + "</label>" +
+        '<p class="small">' + esc(t("sp_hint")) + "</p>" +
+        '<button class="btn-primary" id="spGo" type="button">' + esc(t("compute")) + '</button><div class="result" id="spRes"></div></div>' +
 
       // Enduit
       '<div class="card"><h2>🧽 ' + esc(t("c_pl_t")) + "</h2><p>" + esc(t("c_pl_d")) + "</p>" +
@@ -427,14 +444,20 @@
       showResult("gRes", resultTable(rows));
     };
 
-    var stLd = document.getElementById("stLd");
-    stLd.onchange = function () {
-      document.getElementById("stLdBox").style.display = stLd.checked ? "grid" : "none";
+    var stShape = document.getElementById("stShape");
+    stShape.onchange = function () {
+      var v = stShape.value;
+      document.getElementById("stLdBox").style.display = (v === "landing" || v === "U") ? "contents" : "none";
+      document.getElementById("stGapBox").style.display = v === "U" ? "contents" : "none";
+      document.getElementById("stHint").textContent = t("st_hint_" + v);
+      document.getElementById("stRes").innerHTML = "";
+      document.getElementById("stRes").classList.remove("show");
     };
     document.getElementById("stGo").onclick = function () {
+      var v = stShape.value;
       var r = window.SMCalc.stairs({
         height: num("stH"), width: num("stW"), slab: num("stS"),
-        landing: stLd.checked, landingDepth: num("stLdD")
+        shape: v, landingDepth: num("stLdD"), gap: num("stGap")
       });
       if (!r) return toast(t("invalid"));
       var rows = [[t("r_st_risers"), fmt(r.risers, 0)]];
@@ -442,16 +465,46 @@
       rows.push(
         [t("r_st_riser"), fmt(r.riser * 100, 1) + " cm"],
         [t("r_st_tread"), fmt(r.tread * 100, 1) + " cm"],
-        [t("r_st_blondel"), fmt(r.blondel * 100, 1) + " cm"],
-        [t("r_st_run"), fmt(r.run, 2) + " m"],
-        [t("r_st_angle"), fmt(r.angle, 1) + "°"]
+        [t("r_st_blondel"), fmt(r.blondel * 100, 1) + " cm"]
       );
+      if (v === "straight" || v === "landing") rows.push([t("r_st_run"), fmt(r.run, 2) + " m"]);
+      else {
+        rows.push([t("r_st_footprint"), fmt(r.footA, 2) + " × " + fmt(r.footB, 2) + " m"]);
+        rows.push([t("r_st_walk"), fmt(r.walk, 2) + " m"]);
+      }
+      rows.push([t("r_st_angle"), fmt(r.angle, 1) + "°"]);
       if (r.landing) {
         rows.push([t("r_st_landing_h"), fmt(r.landingHeight, 2) + " m"]);
+        rows.push([t("r_st_landing_dim"), fmt(r.landingLength, 2) + " × " + fmt(r.landingWidth, 2) + " m"]);
         rows.push([t("r_st_landing_v"), fmt(r.landingVolume, 3) + " m³"]);
       }
       rows.push([t(r.landing ? "r_st_volume_total" : "r_st_volume"), fmt(r.volume, 3) + " m³"]);
       showResult("stRes", resultTable(rows));
+    };
+
+    document.getElementById("spGo").onclick = function () {
+      var r = window.SMCalc.spiral({
+        height: num("spH"), outer: num("spD"), inner: num("spI"), slab: num("spS"),
+        solidCore: document.getElementById("spCore").checked
+      });
+      if (!r) return toast(t("sp_invalid"));
+      var clear = r.headroom - num("spS");
+      var rows = [
+        [t("r_st_risers"), fmt(r.risers, 0)],
+        [t("r_st_riser"), fmt(r.riser * 100, 1) + " cm"],
+        [t("r_sp_tread"), fmt(r.tread * 100, 1) + " cm"],
+        [t("r_st_blondel"), fmt(r.blondel * 100, 1) + " cm"],
+        [t("r_sp_tread_io"), fmt(r.treadInner * 100, 1) + " / " + fmt(r.treadOuter * 100, 1) + " cm"],
+        [t("r_sp_step_angle"), fmt(r.stepAngle, 1) + "°"],
+        [t("r_sp_rotation"), fmt(r.rotation, 0) + "° (" + fmt(r.turns, 2) + " " + t("r_sp_turns") + ")"],
+        [t("r_sp_clear"), fmt(clear, 2) + " m" + (clear < 2 ? " ⚠️" : " ✅")],
+        [t("r_sp_vol_stair"), fmt(r.stairVolume, 3) + " m³"]
+      ];
+      if (r.coreVolume > 0) rows.push([t("r_sp_vol_core"), fmt(r.coreVolume, 3) + " m³"]);
+      rows.push([t("r_st_volume_total"), fmt(r.volume, 3) + " m³"]);
+      var html = resultTable(rows);
+      if (clear < 2) html += '<p class="small">⚠️ ' + esc(t("sp_warn_clear")) + "</p>";
+      showResult("spRes", html);
     };
 
     document.getElementById("plGo").onclick = function () {
