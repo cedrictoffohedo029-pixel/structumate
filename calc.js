@@ -742,7 +742,7 @@
     };
   }
 
-  var api = { concrete: concrete, masonry: masonry, steel: steel, geometry: geometry, stairs: stairs, spiral: spiral, footing: footing, piles: piles, beam: beam, slab: slab, column: column, continuousBeam: continuousBeam, beamEnvelope: beamEnvelope, stairSteel: stairSteel, spiralSteel: spiralSteel, pileCage: pileCage, columnBending: columnBending, plaster: plaster, tiling: tiling, BLOCKS: BLOCKS };
+  var api = { bendingSteel: bendingSteel, concrete: concrete, masonry: masonry, steel: steel, geometry: geometry, stairs: stairs, spiral: spiral, footing: footing, piles: piles, beam: beam, slab: slab, column: column, continuousBeam: continuousBeam, beamEnvelope: beamEnvelope, stairSteel: stairSteel, spiralSteel: spiralSteel, pileCage: pileCage, columnBending: columnBending, plaster: plaster, tiling: tiling, BLOCKS: BLOCKS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.SMCalc = api;
 })(typeof window !== "undefined" ? window : globalThis);

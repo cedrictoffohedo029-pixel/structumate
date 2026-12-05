@@ -253,3 +253,50 @@ svg.rf .rf-blue { fill: #2b6cb0; }
 svg.rf .rf-green { fill: #2f855a; }
 svg.rf .rf-orange { fill: #b7791f; }
 svg.rf.rf-sm { max-width: 460px; display: inline-block; vertical-align: top; margin-right: 8px; }
+
+/* v2.6: calculation notes */
+.nc-open { margin-top: 14px; }
+#ncModal { display: none; position: fixed; inset: 0; z-index: 1000; background: rgba(20, 28, 40, 0.55); overflow-y: auto; padding: 16px 8px 40px; }
+#ncModal.show { display: block; }
+body.nc-open-body { overflow: hidden; }
+.nc-toolbar { max-width: 860px; margin: 0 auto 10px; display: flex; gap: 10px; justify-content: flex-end; position: sticky; top: 0; z-index: 2; }
+.nc-toolbar button { width: auto; margin: 0; }
+.nc-toolbar .btn-ghost { background: #fff; color: #1e3a5f; border: 1px solid #fff; }
+.nc-doc { max-width: 860px; margin: 0 auto; background: #fff; color: #1c2430; padding: 32px 36px; border-radius: 6px; box-shadow: 0 8px 30px rgba(0,0,0,0.25); font-size: 13.5px; line-height: 1.45; }
+.nc-head { display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid #1e3a5f; padding-bottom: 10px; }
+.nc-brand { display: flex; gap: 10px; align-items: center; }
+.nc-brand strong { display: block; font-size: 18px; color: #1e3a5f; }
+.nc-brand span { font-size: 12px; color: #5b6675; }
+.nc-meta { font-size: 12px; text-align: right; }
+.nc-title { font-size: 20px; margin: 18px 0 10px; color: #1e3a5f; }
+.nc-fields { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
+.nc-fields th { text-align: left; width: 34%; background: #f1f4f8; padding: 6px 8px; border: 1px solid #d9dee5; font-weight: 600; }
+.nc-fields td { padding: 6px 8px; border: 1px solid #d9dee5; min-height: 18px; }
+.nc-fields td:empty::before { content: attr(data-ph); color: #9aa6b5; font-style: italic; }
+.nc-sec h2 { font-size: 15px; margin: 18px 0 6px; padding: 4px 8px; background: #1e3a5f; color: #fff; border-radius: 3px; }
+.nc-table { width: 100%; border-collapse: collapse; }
+.nc-table td { border-bottom: 1px solid #e3e8ef; padding: 5px 6px; vertical-align: top; }
+.nc-table { table-layout: fixed; }
+.nc-table td:first-child { width: 30%; }
+.nc-table td.nc-f { width: 44%; }
+.nc-table td.nc-v { width: 26%; }
+.nc-table td.nc-f { font-family: "Cambria Math", Cambria, Georgia, serif; color: #2b3a4d; }
+.nc-table td.nc-v { text-align: right; font-weight: 700; }
+.nc-fig svg { max-width: 100%; }
+.nc-fig .rf-box h3, .nc-fig .epures h3 { font-size: 13px; }
+.nc-warn { font-size: 12px; color: #5b6675; border-left: 3px solid #f5b301; padding-left: 10px; }
+.nc-foot { margin-top: 20px; border-top: 1px solid #d9dee5; padding-top: 6px; font-size: 11px; color: #7b8594; text-align: center; }
+@media (max-width: 600px) { .nc-doc { padding: 18px 14px; font-size: 12.5px; } .nc-table td.nc-v { white-space: normal; } }
+@media print {
+  body.nc-open-body > *:not(#ncModal) { display: none !important; }
+  body.nc-open-body { overflow: visible; background: #fff; }
+  #ncModal { position: static; background: none; padding: 0; overflow: visible; }
+  .nc-toolbar { display: none !important; }
+  .nc-fig svg.diag { max-width: 78%; margin: 4px auto; }
+  .nc-doc { box-shadow: none; max-width: none; padding: 0; border-radius: 0; }
+  .nc-sec h2 { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .nc-fig svg, .nc-table tr, .nc-sec h2 { break-inside: avoid; page-break-inside: avoid; }
+  .nc-sec h2 { break-after: avoid; page-break-after: avoid; }
+  .nc-fields td:empty::before { content: ""; }
+  @page { size: A4; margin: 14mm; }
+}

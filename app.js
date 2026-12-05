@@ -852,6 +852,423 @@
     return rfWrap(svgs, t("rf_pile_note"));
   }
 
+  // ===== Notes de calcul =====
+  var NC = {
+    fr: {
+      doc: "Note de calcul", ref: "Référence", date: "Date", project: "Projet", element: "Ouvrage / élément", author: "Établie par",
+      project_ph: "Nom du projet", element_ph: "Ex. : poutre P1, niveau R+1", author_ph: "Nom de l'ingénieur",
+      print: "Imprimer / PDF", close: "Fermer", open: "Note de calcul",
+      s_hyp: "Hypothèses et règlement", s_geo: "Données géométriques", s_load: "Charges et combinaisons", s_eff: "Sollicitations",
+      s_steel: "Calcul des armatures", s_check: "Vérifications", s_res: "Ferraillage retenu", s_draw: "Épures et dessins", s_warn: "Avertissement",
+      code: "Règlement", code_v: "BAEL 91 modifié 99, ELU / ELS, fissuration peu préjudiciable",
+      fc: "Résistance du béton", ft: "Résistance à la traction", fe: "Limite élastique de l'acier", fbu: "Contrainte de calcul du béton", fsu: "Contrainte de calcul de l'acier",
+      cover: "Enrobage", gc: "Poids volumique du béton armé",
+      pp: "Poids propre", G: "Charges permanentes", Q: "Charges d'exploitation", ELU: "Combinaison ELU", ELS: "Combinaison ELS",
+      Mu: "Moment ultime", Mt: "Moment en travée", Ma: "Moment sur appui", Vu: "Effort tranchant ultime", Ms: "Moment de service",
+      d: "Hauteur utile", mu: "Moment réduit", mulim: "Moment réduit limite", alpha: "Position relative de l'axe neutre", z: "Bras de levier",
+      As: "Section d'acier calculée", Amin: "Section minimale (non-fragilité)", Aret: "Section retenue",
+      tau: "Contrainte tangente", taulim: "Contrainte tangente limite", st: "Espacement des cadres", stmax: "Espacement maximal",
+      defl: "Flèche", defl_ex: "Dispense de vérification (BAEL B.6.5.1)", ok: "vérifié", nok: "non vérifié",
+      warn: "Note de pré-dimensionnement générée automatiquement par StructuMate. Elle ne remplace pas une note de calcul d'exécution signée par un ingénieur qualifié, ni les études géotechniques. Les hypothèses doivent être vérifiées pour chaque projet.",
+      span: "Portée", width: "Largeur", height: "Hauteur", support: "Conditions d'appui",
+      sup_simple: "deux appuis simples (isostatique)", sup_fixed: "encastrée aux deux extrémités", sup_cant: "console (encastrée à une extrémité)", sup_cont: "poutre continue (hyperstatique)",
+      spans: "Portées", method_cont: "Méthode", method_cont_v: "analyse élastique, théorème des trois moments (Clapeyron), charges d'exploitation alternées",
+      react: "Réactions d'appui maximales (ELU)", bottom: "Aciers inférieurs", top: "Aciers supérieurs", hangers: "Aciers de montage", stirrups: "Cadres",
+      vol: "Volume de béton", steelw: "Poids d'acier",
+      t_beam: "Poutre en béton armé", t_col: "Poteau en béton armé", t_pad: "Semelle isolée sous poteau", t_strip: "Semelle filante sous mur",
+      t_pile: "Fondation profonde sur pieux", t_slab: "Dalle pleine en béton armé", t_stair: "Escalier en béton armé", t_spiral: "Escalier hélicoïdal en béton armé",
+      sec: "Section", circle: "circulaire", rect: "rectangulaire", l0: "Hauteur libre", lf: "Longueur de flambement", i: "Rayon de giration", lambda: "Élancement",
+      Br: "Section réduite", Nu: "Effort normal ultime", Ns: "Effort normal de service", Ath: "Section d'acier théorique", Amax: "Section maximale (5 %)",
+      ties: "Armatures transversales", e1: "Excentricité du 1er ordre", ea: "Excentricité additionnelle", e2: "Excentricité du 2e ordre", Mtot: "Moment de calcul",
+      method_bend: "Méthode", method_bend_v: "équilibre de la section (bloc rectangulaire 0,8 y, εbc = 3,5 ‰), armatures symétriques, recherche de la section minimale",
+      q_soil: "Contrainte admissible du sol", S: "Surface nécessaire", sigma: "Contrainte sur le sol", Ax: "Aciers parallèles à A", Ay: "Aciers parallèles à B",
+      bielles: "Méthode des bielles", wall: "Épaisseur du mur", length: "Longueur", dist: "Aciers de répartition", blind: "Béton de propreté",
+      D: "Diamètre du pieu", L: "Longueur du pieu", Ap: "Section de pointe", qp: "Résistance de pointe unitaire", qs: "Frottement latéral unitaire",
+      Qp: "Effort de pointe", Qs: "Frottement latéral", Qu: "Charge limite", Qadm: "Charge admissible (sol)", Qstr: "Limite du béton (indicatif)", Qd: "Capacité retenue",
+      npile: "Nombre de pieux", load: "Charge par pieu", stress: "Contrainte dans le béton", cage: "Cage d'armatures", spirals: "Spires", spacing3D: "Entraxe minimal",
+      Lx: "Petite portée", Ly: "Grande portée", h: "Épaisseur", alpha_s: "Rapport des portées", behav: "Fonctionnement", two: "porte dans deux sens", one: "porte dans un seul sens",
+      mux: "Coefficient μx", muy: "Coefficient μy", M0x: "Moment isostatique M0x", M0y: "Moment isostatique M0y", cont: "Panneau", iso: "isolé", contin: "continu",
+      meshX: "Nappe inférieure // Lx", meshY: "Nappe inférieure // Ly", chap: "Chapeaux sur appuis", hmin: "Épaisseur conseillée",
+      risers: "Nombre de contremarches", riser: "Hauteur de marche", tread: "Giron", blondel: "Règle de Blondel", slab: "Épaisseur de paillasse", shape: "Forme",
+      cosA: "Inclinaison", G_stair: "Charge permanente (paillasse + marches + revêtements)", main: "Aciers principaux",
+      model: "Modèle", core: "marches en console encastrées dans le noyau", helix: "paillasse hélicoïdale développée sur la ligne de foulée",
+      gAvg: "Giron moyen de la marche", heq: "Épaisseur équivalente", coreBars: "Aciers du noyau (minimum)", walk: "Longueur développée (ligne de foulée)",
+      outer: "Diamètre extérieur", inner: "Diamètre du noyau / jour"
+    },
+    en: {
+      doc: "Calculation note", ref: "Reference", date: "Date", project: "Project", element: "Structure / element", author: "Prepared by",
+      project_ph: "Project name", element_ph: "E.g. beam B1, first floor", author_ph: "Engineer's name",
+      print: "Print / PDF", close: "Close", open: "Calculation note",
+      s_hyp: "Assumptions and code", s_geo: "Geometry", s_load: "Loads and combinations", s_eff: "Internal forces",
+      s_steel: "Reinforcement design", s_check: "Checks", s_res: "Adopted reinforcement", s_draw: "Diagrams and drawings", s_warn: "Disclaimer",
+      code: "Design code", code_v: "BAEL 91 revised 99, ULS / SLS, non-aggressive exposure",
+      fc: "Concrete strength", ft: "Tensile strength", fe: "Steel yield strength", fbu: "Concrete design stress", fsu: "Steel design stress",
+      cover: "Cover", gc: "Reinforced concrete unit weight",
+      pp: "Self-weight", G: "Permanent loads", Q: "Imposed loads", ELU: "ULS combination", ELS: "SLS combination",
+      Mu: "Ultimate moment", Mt: "Midspan moment", Ma: "Support moment", Vu: "Ultimate shear force", Ms: "Service moment",
+      d: "Effective depth", mu: "Reduced moment", mulim: "Limit reduced moment", alpha: "Relative neutral axis depth", z: "Lever arm",
+      As: "Calculated steel area", Amin: "Minimum steel (non-brittleness)", Aret: "Adopted steel area",
+      tau: "Shear stress", taulim: "Limit shear stress", st: "Stirrup spacing", stmax: "Maximum spacing",
+      defl: "Deflection", defl_ex: "Check not required (BAEL B.6.5.1)", ok: "satisfied", nok: "not satisfied",
+      warn: "Preliminary design note generated automatically by StructuMate. It does not replace a construction calculation note signed by a qualified engineer, nor geotechnical studies. Assumptions must be checked for each project.",
+      span: "Span", width: "Width", height: "Depth", support: "Support conditions",
+      sup_simple: "simply supported (statically determinate)", sup_fixed: "fixed at both ends", sup_cant: "cantilever (fixed at one end)", sup_cont: "continuous beam (statically indeterminate)",
+      spans: "Spans", method_cont: "Method", method_cont_v: "elastic analysis, three-moment theorem (Clapeyron), alternating imposed loads",
+      react: "Maximum support reactions (ULS)", bottom: "Bottom bars", top: "Top bars", hangers: "Hanger bars", stirrups: "Stirrups",
+      vol: "Concrete volume", steelw: "Steel weight",
+      t_beam: "Reinforced concrete beam", t_col: "Reinforced concrete column", t_pad: "Pad footing under column", t_strip: "Strip footing under wall",
+      t_pile: "Deep foundation on piles", t_slab: "Reinforced concrete solid slab", t_stair: "Reinforced concrete staircase", t_spiral: "Reinforced concrete spiral staircase",
+      sec: "Section", circle: "circular", rect: "rectangular", l0: "Clear height", lf: "Buckling length", i: "Radius of gyration", lambda: "Slenderness",
+      Br: "Reduced section", Nu: "Ultimate axial force", Ns: "Service axial force", Ath: "Theoretical steel area", Amax: "Maximum steel (5 %)",
+      ties: "Transverse reinforcement", e1: "First-order eccentricity", ea: "Additional eccentricity", e2: "Second-order eccentricity", Mtot: "Design moment",
+      method_bend: "Method", method_bend_v: "section equilibrium (0.8 y rectangular block, εbc = 3.5 ‰), symmetric reinforcement, minimum area search",
+      q_soil: "Allowable soil pressure", S: "Required area", sigma: "Soil pressure", Ax: "Bars parallel to A", Ay: "Bars parallel to B",
+      bielles: "Strut-and-tie method", wall: "Wall thickness", length: "Length", dist: "Distribution bars", blind: "Blinding concrete",
+      D: "Pile diameter", L: "Pile length", Ap: "Toe area", qp: "Unit end bearing", qs: "Unit skin friction",
+      Qp: "End bearing", Qs: "Skin friction", Qu: "Ultimate load", Qadm: "Allowable load (soil)", Qstr: "Concrete limit (indicative)", Qd: "Capacity used",
+      npile: "Number of piles", load: "Load per pile", stress: "Concrete stress", cage: "Reinforcement cage", spirals: "Spirals", spacing3D: "Minimum spacing",
+      Lx: "Short span", Ly: "Long span", h: "Thickness", alpha_s: "Span ratio", behav: "Behaviour", two: "spans two ways", one: "spans one way",
+      mux: "Coefficient μx", muy: "Coefficient μy", M0x: "Simply supported moment M0x", M0y: "Simply supported moment M0y", cont: "Panel", iso: "isolated", contin: "continuous",
+      meshX: "Bottom mesh // Lx", meshY: "Bottom mesh // Ly", chap: "Top bars over supports", hmin: "Recommended thickness",
+      risers: "Number of risers", riser: "Riser height", tread: "Tread", blondel: "Blondel's rule", slab: "Waist slab thickness", shape: "Shape",
+      cosA: "Slope", G_stair: "Permanent load (waist + steps + finishes)", main: "Main bars",
+      model: "Model", core: "steps cantilevering from the core", helix: "helical waist slab unfolded along the walking line",
+      gAvg: "Mean step tread", heq: "Equivalent thickness", coreBars: "Core steel (minimum)", walk: "Unfolded length (walking line)",
+      outer: "Outer diameter", inner: "Core / well diameter"
+    }
+  };
+  function nc(k) { var d = NC[lang] || NC.fr; return d[k] || NC.fr[k] || k; }
+  var NOTES = {}, noteSeq = 0;
+  function F(v, n) { return fmt(v, n === undefined ? 2 : n); }
+
+  function noteMaterials(fc, fe, cover) {
+    var ft = 0.6 + 0.06 * fc;
+    return { h: nc("s_hyp"), rows: [
+      [nc("code"), "", nc("code_v")],
+      [nc("fc"), "fc28", F(fc, 0) + " MPa"],
+      [nc("ft"), "ft28 = 0,6 + 0,06 fc28", F(ft, 2) + " MPa"],
+      [nc("fe"), "fe", F(fe, 0) + " MPa"],
+      [nc("fbu"), "fbu = 0,85 fc28 / (θ γb) ; γb = 1,5", F(0.85 * fc / 1.5, 2) + " MPa"],
+      [nc("fsu"), "fsu = fe / γs ; γs = 1,15", F(fe / 1.15, 1) + " MPa"],
+      [nc("gc"), "γ", "25 kN/m³"],
+      [nc("cover"), "c", cover]
+    ] };
+  }
+  function bendRows(label, Mu, b, d, fc, fe) {
+    var bs = window.SMCalc.bendingSteel(Mu, b, d, fc, fe);
+    var al = bs.ok ? 1.25 * (1 - Math.sqrt(1 - 2 * bs.mu)) : NaN;
+    var rows = [
+      [label + " — " + nc("mu"), "μ = Mu / (b d² fbu) = " + F(Mu / 1000, 4) + " / (" + F(b, 2) + " × " + F(d, 3) + "² × " + F(0.85 * fc / 1.5, 2) + ")", F(bs.mu, 4)],
+      [nc("mulim"), "μlim (" + (fe >= 500 ? "Fe E500" : "Fe E400") + ")", F(bs.muLim, 3) + (bs.ok ? " → μ ≤ μlim ✓ (A' = 0)" : " → μ > μlim ✗")]
+    ];
+    if (bs.ok) rows.push(
+      [nc("alpha"), "α = 1,25 (1 − √(1 − 2μ))", F(al, 4)],
+      [nc("z"), "z = d (1 − 0,4 α)", F(bs.z, 3) + " m"],
+      [nc("As"), "As = Mu / (z fsu)", F(bs.As, 2) + " cm²"]
+    );
+    return rows;
+  }
+  function noteButton(note) {
+    var id = "n" + (++noteSeq);
+    NOTES[id] = note;
+    return '<div class="nc-open"><button type="button" class="btn-primary" data-note="' + id + '">📄 ' + esc(nc("open")) + "</button></div>";
+  }
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+  function openNote(note) {
+    var now = new Date();
+    var ref = "SM-" + now.getFullYear() + pad2(now.getMonth() + 1) + pad2(now.getDate()) + "-" + pad2(now.getHours()) + pad2(now.getMinutes());
+    var dateTxt = now.toLocaleDateString(lang === "en" ? "en-GB" : "fr-FR");
+    var h = '<div class="nc-toolbar"><button type="button" class="btn-primary" id="ncPrint">🖨️ ' + esc(nc("print")) + '</button><button type="button" class="btn-ghost" id="ncClose">' + esc(nc("close")) + "</button></div>";
+    h += '<article class="nc-doc">';
+    h += '<header class="nc-head"><div class="nc-brand"><img src="/logo.svg" alt="" width="34" height="34"><div><strong>StructuMate</strong><span>' + esc(lang === "en" ? "Civil engineering on Pi" : "Ingénierie civile sur Pi") + "</span></div></div>" +
+      '<div class="nc-meta"><div><b>' + esc(nc("ref")) + " :</b> " + ref + "</div><div><b>" + esc(nc("date")) + " :</b> " + esc(dateTxt) + "</div></div></header>";
+    h += '<h1 class="nc-title">' + esc(nc("doc")) + " — " + esc(note.title) + "</h1>";
+    h += '<table class="nc-fields"><tr><th>' + esc(nc("project")) + '</th><td contenteditable="true" data-ph="' + esc(nc("project_ph")) + '"></td></tr>' +
+      "<tr><th>" + esc(nc("element")) + '</th><td contenteditable="true" data-ph="' + esc(nc("element_ph")) + '"></td></tr>' +
+      "<tr><th>" + esc(nc("author")) + '</th><td contenteditable="true" data-ph="' + esc(nc("author_ph")) + '"></td></tr></table>';
+    var num_ = 0;
+    note.sections.forEach(function (s) {
+      num_++;
+      h += '<section class="nc-sec"><h2>' + num_ + ". " + esc(s.h) + "</h2>";
+      if (s.text) h += "<p>" + esc(s.text) + "</p>";
+      if (s.rows && s.rows.length) {
+        h += '<table class="nc-table"><tbody>' + s.rows.map(function (r) {
+          if (!r[1]) return "<tr><td>" + esc(r[0]) + '</td><td class="nc-v" colspan="2">' + esc(r[2]) + "</td></tr>";
+          return "<tr><td>" + esc(r[0]) + '</td><td class="nc-f">' + esc(r[1]) + '</td><td class="nc-v">' + esc(r[2]) + "</td></tr>";
+        }).join("") + "</tbody></table>";
+      }
+      if (s.html) h += '<div class="nc-fig">' + s.html + "</div>";
+      h += "</section>";
+    });
+    num_++;
+    h += '<section class="nc-sec"><h2>' + num_ + ". " + esc(nc("s_warn")) + '</h2><p class="nc-warn">' + esc(nc("warn")) + "</p></section>";
+    h += '<footer class="nc-foot">StructuMate — ' + esc(location.host) + " — " + ref + "</footer></article>";
+    var m = document.getElementById("ncModal");
+    if (!m) { m = document.createElement("div"); m.id = "ncModal"; document.body.appendChild(m); }
+    m.innerHTML = h;
+    m.className = "show";
+    document.body.classList.add("nc-open-body");
+    m.scrollTop = 0;
+    document.getElementById("ncClose").onclick = function () { m.className = ""; m.innerHTML = ""; document.body.classList.remove("nc-open-body"); };
+    document.getElementById("ncPrint").onclick = function () { window.print(); };
+  }
+  document.addEventListener("click", function (ev) {
+    var b = ev.target.closest ? ev.target.closest("[data-note]") : null;
+    if (b && NOTES[b.getAttribute("data-note")]) openNote(NOTES[b.getAttribute("data-note")]);
+  });
+
+  // ----- Contenu des notes par élément -----
+  function noteBeam(inp, r, extraHtml) {
+    var sup = inp.support, fc = inp.fc, fe = inp.fe, ft = 0.6 + 0.06 * fc, L = inp.L;
+    var supTxt = { simple: nc("sup_simple"), fixed: nc("sup_fixed"), cantilever: nc("sup_cant") }[sup];
+    var G = inp.g + r.pp;
+    var sections = [noteMaterials(fc, fe, "3 cm")];
+    sections.push({ h: nc("s_geo"), rows: [
+      [nc("support"), "", supTxt], [nc("span"), "L", F(L, 2) + " m"], [nc("width"), "b", F(inp.b, 2) + " m"], [nc("height"), "h", F(inp.h, 2) + " m"],
+      [nc("d"), "d = 0,9 h", F(r.d, 3) + " m"], [nc("vol"), "b × h × L", F(r.volume, 3) + " m³"]
+    ] });
+    sections.push({ h: nc("s_load"), rows: [
+      [nc("pp"), "25 × b × h", F(r.pp, 2) + " kN/m"], [nc("G"), "G = g + pp = " + F(inp.g, 2) + " + " + F(r.pp, 2), F(G, 2) + " kN/m"],
+      [nc("Q"), "q", F(inp.q, 2) + " kN/m"], [nc("ELU"), "pu = 1,35 G + 1,5 Q", F(r.pu, 2) + " kN/m"], [nc("ELS"), "ps = G + Q", F(r.ps, 2) + " kN/m"]
+    ] });
+    var eff = [];
+    if (sup === "cantilever") { eff.push([nc("Mu"), "Mu = pu L² / 2", F(r.Mu, 2) + " kN·m"], [nc("Vu"), "Vu = pu L", F(r.Vu, 2) + " kN"], [nc("Ms"), "Ms = ps L² / 2", F(r.Ms, 2) + " kN·m"]); }
+    else if (sup === "fixed") { eff.push([nc("Mt"), "Mt = pu L² / 24", F(r.Mu, 2) + " kN·m"], [nc("Ma"), "Ma = − pu L² / 12", "−" + F(r.Mua, 2) + " kN·m"], [nc("Vu"), "Vu = pu L / 2", F(r.Vu, 2) + " kN"], [nc("Ms"), "Ms = ps L² / 24", F(r.Ms, 2) + " kN·m"]); }
+    else { eff.push([nc("Mu"), "Mu = pu L² / 8", F(r.Mu, 2) + " kN·m"], [nc("Vu"), "Vu = pu L / 2", F(r.Vu, 2) + " kN"], [nc("Ms"), "Ms = ps L² / 8", F(r.Ms, 2) + " kN·m"]); }
+    sections.push({ h: nc("s_eff"), rows: eff });
+    var st = bendRows(sup === "cantilever" ? nc("top") : nc("bottom"), r.Mu, inp.b, r.d, fc, fe);
+    if (r.Mua > 0) st = st.concat(bendRows(nc("top") + " (" + nc("Ma").toLowerCase() + ")", r.Mua, inp.b, r.d, fc, fe));
+    st.push([nc("Amin"), "Amin = 0,23 b d ft28 / fe", F(r.Amin, 2) + " cm²"]);
+    sections.push({ h: nc("s_steel"), rows: st });
+    if (r.ok) {
+      var ck = [
+        [nc("tau"), "τu = Vu / (b d)", F(r.tau, 3) + " MPa"],
+        [nc("taulim"), "min(0,2 fc28 / γb ; 5 MPa)", F(r.tauLim, 2) + " MPa → " + (r.shearOk ? nc("ok") + " ✓" : nc("nok") + " ✗")],
+        [nc("st"), "At / st ≥ (τu − 0,3 ft28) b / (0,9 fe / γs) ; At = 2 HA8", F(r.st * 100, 0) + " cm"],
+        [nc("stmax"), "st ≤ min(0,9 d ; 40 cm) ; At fe / (b st) ≥ 0,4 MPa", F(Math.min(0.9 * r.d, 0.4) * 100, 0) + " cm"]
+      ];
+      if (r.deflExempt) ck.push([nc("defl"), "h/L ≥ 1/16 ; h/L ≥ Mt/(10 M0) ; As/(b d) ≤ 4,2/fe", nc("defl_ex") + " ✓"]);
+      else ck.push([nc("defl"), "f = k ps L⁴ / (Ev I) ; Ev = 3700 fc28^(1/3)", F(r.deflection * 100, 2) + " cm / " + F(r.limit * 100, 2) + " cm → " + (r.deflection <= r.limit ? nc("ok") + " ✓" : nc("nok") + " ✗")]);
+      sections.push({ h: nc("s_check"), rows: ck });
+      var res = [[sup === "cantilever" ? nc("top") : nc("bottom"), F(r.As, 2) + " cm²", r.bars.n + " HA" + r.bars.phi + " (" + F(r.bars.area, 2) + " cm²)" + (r.bars.layers === 2 ? " — 2 lits" : "")]];
+      if (r.barsA) res.push([nc("top") + " (" + nc("Ma").toLowerCase() + ")", F(r.Asa, 2) + " cm²", r.barsA.n + " HA" + r.barsA.phi + " (" + F(r.barsA.area, 2) + " cm²)"]);
+      if (sup !== "cantilever") res.push([nc("hangers"), "", "2 HA10"]);
+      res.push([nc("stirrups"), "", "HA8, 2 " + (lang === "en" ? "legs" : "brins") + ", e = " + F(r.st * 100, 0) + " cm"]);
+      sections.push({ h: nc("s_res"), rows: res });
+    }
+    sections.push({ h: nc("s_draw"), html: extraHtml });
+    return { title: nc("t_beam") + " — " + supTxt, sections: sections };
+  }
+
+  function noteContBeam(inp, r, extraHtml) {
+    var fc = inp.fc, fe = inp.fe, d = 0.9 * inp.h, G = inp.g + r.pp;
+    var sections = [noteMaterials(fc, fe, "3 cm")];
+    sections.push({ h: nc("s_geo"), rows: [
+      [nc("support"), "", nc("sup_cont")], [nc("spans"), "L1 … L" + inp.spans.length, inp.spans.map(function (x) { return F(x, 2); }).join(" ; ") + " m"],
+      [nc("width"), "b", F(inp.b, 2) + " m"], [nc("height"), "h", F(inp.h, 2) + " m"], [nc("d"), "d = 0,9 h", F(d, 3) + " m"], [nc("vol"), "b × h × ΣL", F(r.volume, 3) + " m³"]
+    ] });
+    sections.push({ h: nc("s_load"), rows: [
+      [nc("pp"), "25 × b × h", F(r.pp, 2) + " kN/m"], [nc("G"), "G = g + pp", F(G, 2) + " kN/m"], [nc("Q"), "q", F(inp.q, 2) + " kN/m"],
+      [nc("ELU"), "1,35 G (toutes travées) + 1,5 Q (travées défavorables)", F(r.pu, 2) + " kN/m max"], [nc("method_cont"), "", nc("method_cont_v")]
+    ] });
+    var eff = [];
+    r.spans.forEach(function (s, i) { eff.push([nc("Mt") + " " + (i + 1), "max M(x), x ≈ " + F(s.x, 2) + " m", F(s.M, 2) + " kN·m"]); });
+    r.sups.forEach(function (s) { eff.push([nc("Ma") + " " + (s.j + 1), "L(i) M(i−1) + 2(L(i)+L(i+1)) M(i) + L(i+1) M(i+1) = −Σ p L³/4", F(s.M, 2) + " kN·m"]); });
+    eff.push([nc("Vu"), "max |V|", F(r.Vmax, 2) + " kN"], [nc("react"), "R1 … R" + (r.R.length), r.R.map(function (x) { return F(x, 0); }).join(" / ") + " kN"]);
+    sections.push({ h: nc("s_eff"), rows: eff });
+    var st = [];
+    r.spans.forEach(function (s, i) { if (s.ok) st.push([nc("bottom") + " " + (i + 1), "Mu = " + F(s.M, 2) + " kN·m → As = Mu / (z fsu)", F(s.As, 2) + " cm² → " + s.bars.n + " HA" + s.bars.phi]); });
+    r.sups.forEach(function (s) { if (s.ok) st.push([nc("top") + " " + (s.j + 1), "Mu = " + F(-s.M, 2) + " kN·m → As = Mu / (z fsu)", F(s.As, 2) + " cm² → " + s.bars.n + " HA" + s.bars.phi]); });
+    st.push([nc("Amin"), "0,23 b d ft28 / fe", F(r.Amin, 2) + " cm²"]);
+    sections.push({ h: nc("s_steel"), rows: st });
+    sections.push({ h: nc("s_check"), rows: [
+      [nc("tau"), "τu = Vmax / (b d)", F(r.tau, 3) + " MPa"],
+      [nc("taulim"), "min(0,2 fc28 / γb ; 5 MPa)", F(r.tauLim, 2) + " MPa → " + (r.shearOk ? nc("ok") + " ✓" : nc("nok") + " ✗")],
+      [nc("st"), "At / st ≥ (τu − 0,3 ft28) b / (0,9 fe / γs)", F(r.st * 100, 0) + " cm"]
+    ] });
+    sections.push({ h: nc("s_draw"), html: extraHtml });
+    return { title: nc("t_beam") + " — " + nc("sup_cont"), sections: sections };
+  }
+
+  function noteColumn(inp, r, extraHtml) {
+    var fc = inp.fc, fe = inp.fe, sections = [noteMaterials(fc, fe, "3 cm")];
+    var geo = [[nc("sec"), "", r.circle ? nc("circle") + " Ø " + F(inp.D * 100, 0) + " cm" : nc("rect") + " " + F(inp.a * 100, 0) + " × " + F(inp.b * 100, 0) + " cm"],
+      [nc("l0"), "l0", F(inp.l0, 2) + " m"], [nc("lf"), "lf = k l0 = " + F(inp.k, 2) + " × " + F(inp.l0, 2), F(r.lf, 2) + " m"],
+      [nc("i"), r.circle ? "i = D / 4" : "i = a / √12", F(r.circle ? inp.D / 4 : Math.min(inp.a, inp.b) / Math.sqrt(12), 4) + " m"],
+      [nc("lambda"), "λ = lf / i", F(r.lambda, 1) + (r.lambda <= 70 ? " ≤ 70 ✓" : " > 70 ✗")]];
+    sections.push({ h: nc("s_geo"), rows: geo });
+    sections.push({ h: nc("s_load"), rows: [[nc("G"), "G", F(inp.G, 1) + " kN"], [nc("Q"), "Q", F(inp.Q, 1) + " kN"],
+      [nc("Nu"), "Nu = 1,35 G + 1,5 Q", F(r.Nu, 1) + " kN"], [nc("Ns"), "Ns = G + Q", F(inp.G + inp.Q, 1) + " kN"]] });
+    if (r.ok) {
+      sections.push({ h: nc("s_steel"), rows: [
+        [nc("alpha"), r.lambda <= 50 ? "α = 0,85 / (1 + 0,2 (λ/35)²)" : "α = 0,6 (50/λ)²", F(r.alpha, 4)],
+        [nc("Br"), r.circle ? "Br = π (D − 2 cm)² / 4" : "Br = (a − 2 cm)(b − 2 cm)", F(r.Br * 1e4, 0) + " cm²"],
+        [nc("Ath"), "Ath = (Nu/α − Br fc28 / (0,9 γb)) γs / fe", r.concreteOnly ? "≤ 0" : F(r.Acalc, 2) + " cm²"],
+        [nc("Amin"), "max(4 cm²/m × périmètre ; 0,2 % B)", F(r.Amin, 2) + " cm²"],
+        [nc("Amax"), "5 % B", F(r.Amax, 2) + " cm²"],
+        [nc("Aret"), "", r.bars.n + " HA" + r.bars.phi + " = " + F(r.bars.area, 2) + " cm² (" + F(r.ratio, 2) + " %)"],
+        [nc("ties"), "φt ≥ φl / 3 ; st ≤ min(15 φl ; 40 cm ; a + 10 cm)", "HA" + r.phiT + " e = " + F(r.st * 100, 0) + " cm"],
+        [nc("vol"), "B × l0", F(r.volume, 3) + " m³"], [nc("steelw"), "+10 %", F(r.steelKg, 1) + " kg"]
+      ] });
+    }
+    sections.push({ h: nc("s_draw"), html: extraHtml });
+    return { title: nc("t_col") + " — " + (lang === "en" ? "centred compression" : "compression centrée"), sections: sections };
+  }
+
+  function noteColumnBend(inp, r, extraHtml) {
+    var fc = inp.fc, fe = inp.fe, sections = [noteMaterials(fc, fe, "5 cm")];
+    sections.push({ h: nc("s_geo"), rows: [[nc("sec"), "b × h", F(inp.b * 100, 0) + " × " + F(inp.h * 100, 0) + " cm"],
+      [nc("l0"), "l0", F(inp.l0, 2) + " m"], [nc("lf"), "lf = k l0", F(r.lf, 2) + " m"], [nc("lambda"), "λ = lf √12 / a", F(r.lambda, 1)]] });
+    sections.push({ h: nc("s_load"), rows: [[nc("Nu"), "Nu", F(r.Nu, 1) + " kN"], [nc("Mu"), "Mu (1er ordre)", F(r.Mu1, 2) + " kN·m"]] });
+    var eff = [];
+    if (r.Nu > 0) eff.push([nc("e1"), "e1 = Mu / Nu", F(r.e1 * 100, 2) + " cm"], [nc("ea"), "ea = max(2 cm ; l0 / 250)", F(r.ea * 100, 2) + " cm"],
+      [nc("e2"), "e2 = 3 lf² (2 + α φ) / (10⁴ h) ; α = 0,5 ; φ = 2", F(r.e2 * 100, 2) + " cm"], ["lf / h ≤ max(15 ; 20 e1/h)", "", r.forfOk ? nc("ok") + " ✓" : nc("nok") + " ✗"]);
+    eff.push([nc("Mtot"), r.Nu > 0 ? "Mu,tot = Nu (e1 + ea + e2)" : "Mu", F(r.Mtot, 2) + " kN·m"]);
+    sections.push({ h: nc("s_eff"), rows: eff });
+    if (r.ok) sections.push({ h: nc("s_steel"), rows: [
+      [nc("method_bend"), "", nc("method_bend_v")],
+      [nc("As") + " / face", "", r.Acalc > 0 ? F(r.Acalc, 2) + " cm²" : "0"],
+      [nc("Amin"), "max(4 cm²/m × périmètre ; 0,2 % B)", F(r.AminTot, 2) + " cm²"],
+      [nc("Aret"), "", r.bars.n + " HA" + r.bars.phi + " / face → " + (2 * r.bars.n) + " HA" + r.bars.phi + " = " + F(r.Atot, 2) + " cm² (" + F(r.ratio, 2) + " %)"],
+      [nc("ties"), "φt ≥ φl / 3 ; st ≤ min(15 φl ; 40 cm ; a + 10 cm)", "HA" + r.phiT + " e = " + F(r.st * 100, 0) + " cm"],
+      [nc("vol"), "b × h × l0", F(r.volume, 3) + " m³"]
+    ] });
+    sections.push({ h: nc("s_draw"), html: extraHtml });
+    return { title: nc("t_col") + " — " + (r.Nu > 0 ? (lang === "en" ? "combined bending" : "flexion composée") : (lang === "en" ? "simple bending" : "flexion simple")), sections: sections };
+  }
+
+  function noteFooting(inp, r, extraHtml) {
+    var fe = inp.fe, fsu = fe / 1.15, sections = [], strip = r.type === "strip";
+    sections.push({ h: nc("s_hyp"), rows: [[nc("code"), "", nc("code_v")], [nc("bielles"), "", lang === "en" ? "centred load, rigid footing (d ≥ (A − a)/4)" : "charge centrée, semelle rigide (d ≥ (A − a)/4)"],
+      [nc("fe"), "fe", F(fe, 0) + " MPa"], [nc("fsu"), "fsu = fe / 1,15", F(fsu, 1) + " MPa"], [nc("q_soil"), "q̄", F(inp.q, 0) + " kPa"], [nc("cover"), "c", "5 cm"]] });
+    var u = strip ? " kN/m" : " kN";
+    sections.push({ h: nc("s_load"), rows: [[nc("G"), "G", F(inp.G, 1) + u], [nc("Q"), "Q", F(inp.Q, 1) + u],
+      [nc("ELS"), "Ns = G + Q", F(r.Ns, 1) + u], [nc("ELU"), "Nu = 1,35 G + 1,5 Q", F(r.Nu, 1) + u]] });
+    if (!strip) {
+      sections.push({ h: nc("s_geo"), rows: [
+        [nc("S"), "A × B ≥ (Ns + pp) / q̄", F(r.A * r.B, 3) + " m²"],
+        ["A / B = a / b", "A × B", F(r.A, 2) + " × " + F(r.B, 2) + " m"],
+        [nc("d"), "d ≥ max((A − a)/4 ; (B − b)/4)", F(r.d * 100, 0) + " cm"], [nc("height"), "h = d + 5 cm", F(r.h * 100, 0) + " cm"],
+        [nc("pp"), "25 A B h", F(r.weight, 1) + " kN"],
+        [nc("sigma"), "σ = (Ns + pp) / (A B) ≤ q̄", F(r.sigma, 0) + " kPa ≤ " + F(inp.q, 0) + " kPa ✓"]
+      ] });
+      sections.push({ h: nc("s_steel"), rows: [
+        [nc("Ax"), "Ax = Nu (A − a) / (8 d fsu)", F(r.Ax, 2) + " cm² → " + r.barsX.n + " HA" + r.barsX.phi + " (e ≈ " + F(r.barsX.spacing * 100, 0) + " cm)"],
+        [nc("Ay"), "Ay = Nu (B − b) / (8 d fsu)", F(r.Ay, 2) + " cm² → " + r.barsY.n + " HA" + r.barsY.phi + " (e ≈ " + F(r.barsY.spacing * 100, 0) + " cm)"],
+        [nc("vol"), "A B h", F(r.volume, 3) + " m³"], [nc("blind"), "(A + 0,1)(B + 0,1) × 0,05", F(r.blinding, 3) + " m³"]
+      ] });
+    } else {
+      sections.push({ h: nc("s_geo"), rows: [
+        [nc("width") + " B", "B ≥ (Ns + pp) / q̄", F(r.B, 2) + " m"], [nc("d"), "d ≥ (B − b) / 4", F(r.d * 100, 0) + " cm"], [nc("height"), "h = d + 5 cm", F(r.h * 100, 0) + " cm"],
+        [nc("sigma"), "σ = (Ns + pp) / B ≤ q̄", F(r.sigma, 0) + " kPa ≤ " + F(inp.q, 0) + " kPa ✓"]
+      ] });
+      sections.push({ h: nc("s_steel"), rows: [
+        [nc("main"), "As = Nu (B − b) / (8 d fsu)", F(r.As, 2) + " cm²/m → HA" + r.bars.phi + " e = " + F(r.bars.spacing * 100, 0) + " cm"],
+        [nc("dist"), "Ar = max(As / 4 ; 1 cm²/m)", F(r.Ar, 2) + " cm²/m → HA" + r.barsR.phi + " e = " + F(r.barsR.spacing * 100, 0) + " cm"],
+        [nc("vol"), "B h L", F(r.volume, 3) + " m³"], [nc("blind"), "(B + 0,1) × 0,05 × L", F(r.blinding, 3) + " m³"]
+      ] });
+    }
+    sections.push({ h: nc("s_draw"), html: extraHtml });
+    return { title: strip ? nc("t_strip") : nc("t_pad"), sections: sections };
+  }
+
+  function notePiles(inp, r, cage, extraHtml) {
+    var sections = [];
+    sections.push({ h: nc("s_hyp"), rows: [[lang === "en" ? "Method" : "Méthode", "", lang === "en" ? "static method from soil parameters (pressuremeter / CPT)" : "méthode statique à partir des paramètres de sol (pressiomètre / pénétromètre)"],
+      [nc("qp"), "qp", F(inp.qp, 2) + " MPa"], [nc("qs"), "qs", F(inp.qs, 0) + " kPa"], ["Fp ; Fs", "", F(inp.Fp, 1) + " ; " + F(inp.Fs, 1)], [nc("fc"), "fc28", F(inp.fc, 0) + " MPa"], [nc("cover"), "c", "7 cm"]] });
+    sections.push({ h: nc("s_geo"), rows: [[nc("D"), "D", F(inp.D, 2) + " m"], [nc("L"), "L", F(inp.L, 2) + " m"], [nc("Ap"), "Ap = π D² / 4", F(r.Ap, 4) + " m²"], [nc("Ns"), "N", F(inp.N, 0) + " kN"]] });
+    sections.push({ h: nc("s_eff"), rows: [
+      [nc("Qp"), "Qp = qp × Ap", F(r.Qp, 0) + " kN"], [nc("Qs"), "Qs = qs × π D × L", F(r.Qs, 0) + " kN"], [nc("Qu"), "Qu = Qp + Qs", F(r.Qu, 0) + " kN"],
+      [nc("Qadm"), "Qadm = Qp / Fp + Qs / Fs", F(r.Qadm, 0) + " kN"], [nc("Qstr"), "0,3 fc28 × Ap", F(r.Qstruct, 0) + " kN"],
+      [nc("Qd"), "min(Qadm ; Qstr)", F(r.Qd, 0) + " kN"], [nc("npile"), "n = ⌈N / Qd⌉", String(r.n)], [nc("load"), "N / n", F(r.load, 0) + " kN"],
+      [nc("stress"), "σ = (N / n) / Ap", F(r.stress, 2) + " MPa"]
+    ] });
+    sections.push({ h: nc("s_steel"), rows: [
+      [nc("Amin"), "0,5 % Ap", F(r.Asmin, 2) + " cm² → " + r.bars.n + " HA" + r.bars.phi],
+      [nc("spirals"), "HA" + cage.phiT + " ; " + (lang === "en" ? "head zone" : "zone de tête") + " " + F(cage.headLen, 2) + " m", "e = " + F(cage.sHead * 100, 0) + " cm puis " + F(cage.sRun * 100, 0) + " cm"],
+      [lang === "en" ? "Anchorage in pile cap" : "Ancrage dans le chevêtre", "≥ 40 Ø", F(cage.anchor * 100, 0) + " cm"],
+      [nc("spacing3D"), "3 D", F(r.spacing, 2) + " m"], [nc("vol"), "n × Ap × L", F(r.volume, 3) + " m³"]
+    ] });
+    sections.push({ h: nc("s_draw"), html: extraHtml });
+    return { title: nc("t_pile"), sections: sections };
+  }
+
+  function noteSlab(inp, r, extraHtml) {
+    var fc = inp.fc, fe = inp.fe, sections = [noteMaterials(fc, fe, "2 à 3 cm")], a = r.alpha;
+    sections.push({ h: nc("s_geo"), rows: [[nc("Lx"), "Lx", F(r.Lx, 2) + " m"], [nc("Ly"), "Ly", F(r.Ly, 2) + " m"], [nc("h"), "h", F(inp.h * 100, 0) + " cm"],
+      [nc("alpha_s"), "α = Lx / Ly", F(a, 3)], [nc("behav"), "α ≥ 0,4 ?", r.twoWay ? nc("two") : nc("one")], [nc("cont"), "", inp.cont ? nc("contin") : nc("iso")],
+      [nc("hmin"), r.twoWay ? (inp.cont ? "Lx / 40" : "Lx / 30") : (inp.cont ? "Lx / 30" : "Lx / 20"), F(r.hMin * 100, 0) + " cm"], [nc("d"), "d = h − 3 cm", F((inp.h - 0.03) * 100, 0) + " cm"]] });
+    sections.push({ h: nc("s_load"), rows: [[nc("pp"), "25 h", F(r.pp, 2) + " kN/m²"], [nc("G"), "G = g + pp", F(inp.g + r.pp, 2) + " kN/m²"], [nc("Q"), "q", F(inp.q, 2) + " kN/m²"],
+      [nc("ELU"), "pu = 1,35 G + 1,5 Q", F(r.pu, 2) + " kN/m²"]] });
+    var eff = [];
+    var kS = inp.cont ? 0.75 : 1, kA = inp.cont ? 0.5 : 0.3;
+    if (r.twoWay) {
+      var mux = 1 / (8 * (1 + 2.4 * Math.pow(a, 3))), muy = Math.max(0.25, a * a * (1 - 0.95 * Math.pow(1 - a, 2)));
+      eff.push([nc("mux"), "μx = 1 / (8 (1 + 2,4 α³))", F(mux, 4)], [nc("muy"), "μy = α² (1 − 0,95 (1 − α)²) ≥ 0,25", F(muy, 4)],
+        [nc("M0x"), "M0x = μx pu Lx²", F(r.Mx / kS, 2) + " kN·m/m"], [nc("M0y"), "M0y = μy M0x", F(r.My / kS, 2) + " kN·m/m"]);
+    } else eff.push([nc("M0x"), "M0 = pu Lx² / 8", F(r.Mx / kS, 2) + " kN·m/m"]);
+    eff.push([nc("Mt") + " x", "Mtx = " + F(kS, 2) + " M0x", F(r.Mx, 2) + " kN·m/m"]);
+    if (r.twoWay) eff.push([nc("Mt") + " y", "Mty = " + F(kS, 2) + " M0y", F(r.My, 2) + " kN·m/m"]);
+    eff.push([nc("Ma"), "Ma = " + F(kA, 2) + " M0x", F(r.Ma, 2) + " kN·m/m"]);
+    sections.push({ h: nc("s_eff"), rows: eff });
+    var d = inp.h - 0.03, st = bendRows(nc("meshX"), r.Mx, 1, d, fc, fe);
+    st.push([nc("Aret") + " // Lx", "max(As ; Amin) ; e ≤ min(3h ; 33 cm)", F(r.Ax, 2) + " cm²/m → HA" + r.mX.phi + " e = " + F(r.mX.spacing * 100, 0) + " cm"]);
+    st.push([nc("Aret") + " // Ly", r.twoWay ? "max(As,y ; Amin ; Ax/4) ; e ≤ min(4h ; 45 cm)" : "Ax / 4", F(r.Ay, 2) + " cm²/m → HA" + r.mY.phi + " e = " + F(r.mY.spacing * 100, 0) + " cm"]);
+    st.push([nc("chap"), "Ma → As", F(r.Aa, 2) + " cm²/m → HA" + r.mA.phi + " e = " + F(r.mA.spacing * 100, 0) + " cm"]);
+    st.push([nc("vol"), "Lx Ly h", F(r.volume, 3) + " m³"], [nc("steelw"), lang === "en" ? "without laps" : "hors recouvrements", F(r.steel, 0) + " kg (" + F(r.ratio, 0) + " kg/m³)"]);
+    sections.push({ h: nc("s_steel"), rows: st });
+    sections.push({ h: nc("s_draw"), html: extraHtml });
+    return { title: nc("t_slab"), sections: sections };
+  }
+
+  function noteStairs(inp, r, ss, extraHtml) {
+    var sections = [noteMaterials(25, 500, "3 cm")];
+    var cosA = r.tread / Math.sqrt(r.tread * r.tread + r.riser * r.riser);
+    sections.push({ h: nc("s_geo"), rows: [[nc("shape"), "", inp.shapeTxt], [nc("height"), "H", F(inp.height, 2) + " m"], [nc("width"), "", F(inp.width, 2) + " m"],
+      [nc("risers"), "n = H / h", String(r.risers)], [nc("riser"), "h", F(r.riser * 100, 1) + " cm"], [nc("tread"), "g = 0,63 − 2h", F(r.tread * 100, 1) + " cm"],
+      [nc("blondel"), "60 ≤ 2h + g ≤ 64 cm", F(r.blondel * 100, 1) + " cm ✓"], [nc("cosA"), "α = atan(h / g)", F(r.angle, 1) + "°"],
+      [nc("span"), lang === "en" ? "horizontal span" : "portée horizontale", F(ss.span, 2) + " m"], [nc("slab"), "e ≥ L / 30 = " + F(ss.eMin * 100, 0) + " cm", F(inp.slab * 100, 0) + " cm " + (inp.slab >= ss.eMin - 1e-9 ? "✓" : "✗")]] });
+    sections.push({ h: nc("s_load"), rows: [
+      [nc("G_stair"), "G = 25 e / cos α + 25 h / 2 + 1,0", F(ss.G, 2) + " kN/m²"], [nc("Q"), "q", F(inp.q, 2) + " kN/m²"],
+      [nc("ELU"), "pu = 1,35 G + 1,5 Q", F(ss.pu, 2) + " kN/m²"]] });
+    sections.push({ h: nc("s_eff"), rows: [[nc("Mu"), "M0 = pu L² / 8 (" + (lang === "en" ? "per metre width" : "par mètre de largeur") + ")", F(ss.M0, 2) + " kN·m/m"]] });
+    var st = bendRows(nc("main"), ss.M0, 1, inp.slab - 0.03, 25, 500);
+    st.push([nc("Aret"), "max(As ; Amin)", F(ss.As, 2) + " cm²/m → HA" + ss.main.phi + " e = " + F(ss.main.spacing * 100, 0) + " cm"],
+      [nc("dist"), "Ar = As / 4", F(ss.Ar, 2) + " cm²/m → HA" + ss.dist.phi + " e = " + F(ss.dist.spacing * 100, 0) + " cm"],
+      [nc("chap"), "0,15 M0", F(ss.Ac, 2) + " cm²/m → HA" + ss.top.phi + " e = " + F(ss.top.spacing * 100, 0) + " cm"],
+      [nc("vol"), "", F(r.volume, 3) + " m³"]);
+    sections.push({ h: nc("s_steel"), rows: st });
+    sections.push({ h: nc("s_draw"), html: extraHtml });
+    return { title: nc("t_stair") + " — " + inp.shapeTxt, sections: sections };
+  }
+
+  function noteSpiral(inp, r, ss, extraHtml) {
+    var sections = [noteMaterials(25, 500, "3 cm")];
+    sections.push({ h: nc("s_geo"), rows: [[nc("height"), "H", F(inp.height, 2) + " m"], [nc("outer"), "D", F(2 * r.R, 2) + " m"], [nc("inner"), "d", F(2 * r.r0, 2) + " m"],
+      [nc("risers"), "n", String(r.risers)], [nc("riser"), "h", F(r.riser * 100, 1) + " cm"], [nc("tread"), lang === "en" ? "on walking line" : "sur la ligne de foulée", F(r.tread * 100, 1) + " cm"],
+      [nc("blondel"), "2h + g", F(r.blondel * 100, 1) + " cm"], [lang === "en" ? "Angle per step" : "Angle par marche", "θ = g / rf", F(r.stepAngle, 1) + "°"],
+      [lang === "en" ? "Total rotation" : "Rotation totale", "", F(r.rotation, 0) + "°"], [nc("vol"), "", F(r.volume, 3) + " m³"]] });
+    if (ss.mode === "core") {
+      sections.push({ h: nc("s_load"), rows: [[nc("model"), "", nc("core")], [nc("heq"), "e + h/2", F(ss.heq * 100, 1) + " cm"],
+        [nc("G"), "G = 25 (e + h/2) + 1,0", F(25 * ss.heq + 1, 2) + " kN/m²"], [nc("Q"), "q", F(inp.q, 2) + " kN/m²"], [nc("gAvg"), "θ (R + r) / 2", F(ss.gAvg * 100, 1) + " cm"]] });
+      sections.push({ h: nc("s_eff"), rows: [[nc("Mu"), "Mu = pu × g × (R − r)² / 2", F(ss.M, 3) + " kN·m"], [nc("Vu"), "Vu = pu × g × (R − r)", F(ss.V, 2) + " kN"]] });
+      var st = bendRows(nc("top"), ss.M, ss.gAvg, ss.heq - 0.03, 25, 500);
+      st.push([nc("Aret"), "", F(ss.As, 2) + " cm² → " + ss.bars.n + " HA" + ss.bars.phi + " / " + (lang === "en" ? "step" : "marche")],
+        [nc("dist"), "", "HA8 e = 20 cm"], [nc("coreBars"), "≥ 1 % section", ss.coreBars.n + " HA" + ss.coreBars.phi]);
+      sections.push({ h: nc("s_steel"), rows: st });
+    } else {
+      sections.push({ h: nc("s_load"), rows: [[nc("model"), "", nc("helix")], [nc("walk"), "rf × θ total", F(ss.span, 2) + " m"],
+        [nc("G_stair"), "G", F(ss.G, 2) + " kN/m²"], [nc("ELU"), "pu", F(ss.pu, 2) + " kN/m²"]] });
+      sections.push({ h: nc("s_eff"), rows: [[nc("Mu"), "M0 = pu L² / 8", F(ss.M0, 2) + " kN·m/m"]] });
+      var st2 = bendRows(nc("main"), ss.M0, 1, inp.slab - 0.03, 25, 500);
+      st2.push([nc("Aret"), "", F(ss.As, 2) + " cm²/m → HA" + ss.main.phi + " e = " + F(ss.main.spacing * 100, 0) + " cm"],
+        [nc("dist"), "", F(ss.Ar, 2) + " cm²/m → HA" + ss.dist.phi + " e = " + F(ss.dist.spacing * 100, 0) + " cm"]);
+      sections.push({ h: nc("s_steel"), rows: st2 });
+    }
+    sections.push({ h: nc("s_draw"), html: extraHtml });
+    return { title: nc("t_spiral"), sections: sections };
+  }
+
   function viewCalc(el) {
     var dosages = [150, 250, 300, 350, 400];
     el.innerHTML =
@@ -1147,6 +1564,7 @@
           landing: r.landing ? r.landingLength : 0, slab: num("stS"), main: ss.main, dist: ss.dist, top: ss.top, width: num("stW"),
           shapeTxt: (v === "L" || v === "U") ? t("rf_unfolded") : ""
         });
+        extra += noteButton(noteStairs({ shapeTxt: t("st_shape_" + v), height: num("stH"), width: num("stW"), slab: num("stS"), q: num("stQ") }, r, ss, extra));
       } else if (ss) {
         extra = '<p class="small">⚠️ ' + esc(t("st_too_thin")) + " " + cm(ss.eMin) + ".</p>";
       }
@@ -1189,7 +1607,8 @@
           [t("r_st_main"), fmt(ss.As, 2) + " cm²/m → HA" + ss.main.phi + " e = " + cm(ss.main.spacing)],
           [t("r_st_dist"), fmt(ss.Ar, 2) + " cm²/m → HA" + ss.dist.phi + " e = " + cm(ss.dist.spacing)]
         ];
-        html += resultTable(srows) + drawSpiral({ R: r.R, r0: r.r0, theta: r.theta, n: r.risers - 1, solidCore: r.solidCore, ss: ss, slab: num("spS"), riser: r.riser });
+        var spd = drawSpiral({ R: r.R, r0: r.r0, theta: r.theta, n: r.risers - 1, solidCore: r.solidCore, ss: ss, slab: num("spS"), riser: r.riser });
+        html += resultTable(srows) + spd + noteButton(noteSpiral({ height: num("spH"), slab: num("spS"), q: num("spQ") }, r, ss, spd));
       } else if (ss) {
         html += '<p class="small">⚠️ ' + esc(t("sp_steel_fail")) + "</p>";
       }
@@ -1257,7 +1676,7 @@
       var drw = strip ?
         drawFooting({ type: "strip", B: r.B, h: r.h, bw: num("fdb"), main: r.bars, dist: r.barsR }) :
         drawFooting({ type: "pad", A: r.A, B: r.B, h: r.h, a: num("fda"), b: num("fdb"), barsX: r.barsX, barsY: r.barsY });
-      showResult("fdRes", resultTable(rows) + drw);
+      showResult("fdRes", resultTable(rows) + drw + noteButton(noteFooting({ G: num("fdG"), Q: num("fdQ"), q: num("fdq"), fe: num("fdFe") }, r, drw)));
     };
 
     function barsTxt(b) {
@@ -1303,12 +1722,14 @@
       var html = resultTable(rows);
       if (!r.ok) html += '<p class="small">⚠️ ' + esc(t("bm_too_small")) + "</p>";
       if (!r.shearOk) html += '<p class="small">⚠️ ' + esc(t("bm_shear_warn")) + "</p>";
-      html += beamEpures("continuous", sp, num("bmG") + r.pp, num("bmQ"));
-      if (r.ok) html += drawBeam({
+      var cExtra = beamEpures("continuous", sp, num("bmG") + r.pp, num("bmQ"));
+      if (r.ok) cExtra += drawBeam({
         type: "continuous", spans: sp, b: num("bmB"), h: num("bmH"),
         bottom: r.spans.map(function (s0) { return s0.bars; }), supTop: r.sups.map(function (s0) { return s0.bars; }), endTop: [],
         st: r.st, stTxt: t("r_bm_st") + " HA8 e = " + cm(r.st)
       });
+      html += cExtra;
+      if (r.ok) html += noteButton(noteContBeam({ spans: sp, b: num("bmB"), h: num("bmH"), g: num("bmG"), q: num("bmQ"), fc: num("bmFc"), fe: num("bmFe") }, r, cExtra));
       showResult("bmRes", html);
     }
     document.getElementById("bmGo").onclick = function () {
@@ -1343,13 +1764,14 @@
       var html = resultTable(rows);
       if (!r.shearOk) html += '<p class="small">⚠️ ' + esc(t("bm_shear_warn")) + "</p>";
       if (!r.deflExempt && r.deflection > r.limit) html += '<p class="small">⚠️ ' + esc(t("bm_defl_warn")) + "</p>";
-      html += beamEpures(sup, [num("bmL")], num("bmG") + r.pp, num("bmQ"));
-      html += drawBeam({
+      var bExtra = beamEpures(sup, [num("bmL")], num("bmG") + r.pp, num("bmQ"));
+      bExtra += drawBeam({
         type: sup, spans: [num("bmL")], b: num("bmB"), h: num("bmH"),
         bottom: sup === "cantilever" ? [{ n: 2, phi: 10, layers: 1, area: 1.57 }] : [r.bars],
         supTop: [], endTop: sup === "cantilever" ? [r.bars] : (r.barsA ? [r.barsA] : []),
         st: r.st, stTxt: t("r_bm_st") + " HA8 e = " + cm(r.st)
       });
+      html += bExtra + noteButton(noteBeam({ support: sup, L: num("bmL"), b: num("bmB"), h: num("bmH"), g: num("bmG"), q: num("bmQ"), fc: num("bmFc"), fe: num("bmFe") }, r, bExtra));
       showResult("bmRes", html);
     };
 
@@ -1404,10 +1826,11 @@
         [t("r_fd_vol"), fmt(r.volume, 3) + " m³"],
         [t("r_co_kg"), "≈ " + fmt(r.steelKg, 1) + " kg"]
       );
-      showResult("coRes", resultTable(rows) + drawColumn({
+      var cbx = drawColumn({
         circle: false, a: num("coB"), b: num("coA"), l0: num("coL"),
         bars: { n: 2 * r.bars.n, phi: r.bars.phi }, faceBars: r.bars, phiT: r.phiT, st: r.st
-      }));
+      });
+      showResult("coRes", resultTable(rows) + cbx + noteButton(noteColumnBend({ b: num("coA"), h: num("coB"), l0: num("coL"), fc: num("coFc"), fe: num("coFe") }, r, cbx)));
     }
     document.getElementById("coGo").onclick = function () {
       if (coM.value === "bend") return coBend();
@@ -1437,8 +1860,9 @@
         [t("r_co_kg"), "≈ " + fmt(r.steelKg, 1) + " kg"]
       );
       var ppCol = 25 * r.B;
-      showResult("coRes", resultTable(rows) + columnEpureN(num("coL"), r.Nu, num("coG") + num("coQ"), 1.35 * ppCol, ppCol) +
-        drawColumn({ circle: r.circle, a: num("coA"), b: num("coB"), D: num("coD"), l0: num("coL"), bars: r.bars, phiT: r.phiT, st: r.st }));
+      var cax = columnEpureN(num("coL"), r.Nu, num("coG") + num("coQ"), 1.35 * ppCol, ppCol) +
+        drawColumn({ circle: r.circle, a: num("coA"), b: num("coB"), D: num("coD"), l0: num("coL"), bars: r.bars, phiT: r.phiT, st: r.st });
+      showResult("coRes", resultTable(rows) + cax + noteButton(noteColumn({ a: num("coA"), b: num("coB"), D: num("coD"), l0: num("coL"), k: num("coK"), G: num("coG"), Q: num("coQ"), fc: num("coFc"), fe: num("coFe") }, r, cax)));
     };
 
     document.getElementById("slGo").onclick = function () {
@@ -1467,7 +1891,8 @@
         [t("r_fd_vol"), fmt(r.volume, 3) + " m³"],
         [t("r_sl_steel"), "≈ " + fmt(r.steel, 0) + " kg (" + fmt(r.ratio, 0) + " kg/m³)"]
       );
-      showResult("slRes", resultTable(rows) + drawSlab({ Lx: r.Lx, Ly: r.Ly, h: num("slH"), twoWay: r.twoWay, mX: r.mX, mY: r.mY, mA: r.mA }));
+      var sdr = drawSlab({ Lx: r.Lx, Ly: r.Ly, h: num("slH"), twoWay: r.twoWay, mX: r.mX, mY: r.mY, mA: r.mA });
+      showResult("slRes", resultTable(rows) + sdr + noteButton(noteSlab({ h: num("slH"), g: num("slG"), q: num("slQ"), cont: document.getElementById("slC").value === "1", fc: num("slFc"), fe: num("slFe") }, r, sdr)));
     };
 
     document.getElementById("piGo").onclick = function () {
@@ -1494,7 +1919,8 @@
       var html = resultTable(rows);
       if (r.n > 1) html += '<p class="small">ℹ️ ' + esc(t("pi_cap")) + "</p>";
       var cage = window.SMCalc.pileCage({ D: num("piD"), bars: r.bars, L: num("piL") });
-      html += drawPile({ D: num("piD"), L: num("piL"), bars: r.bars, cage: cage, n: r.n });
+      var pdr = drawPile({ D: num("piD"), L: num("piL"), bars: r.bars, cage: cage, n: r.n });
+      html += pdr + noteButton(notePiles({ N: num("piN"), D: num("piD"), L: num("piL"), qp: num("piQp"), qs: num("piQs"), Fp: num("piFp"), Fs: num("piFs"), fc: num("piFc") }, r, cage, pdr));
       showResult("piRes", html);
     };
 
