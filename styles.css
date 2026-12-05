@@ -252,6 +252,7 @@ svg.rf .rf-red { fill: #c0392b; }
 svg.rf .rf-blue { fill: #2b6cb0; }
 svg.rf .rf-green { fill: #2f855a; }
 svg.rf .rf-orange { fill: #b7791f; }
+svg.rf .rf-purple { fill: #7c3aed; }
 svg.rf.rf-sm { max-width: 460px; display: inline-block; vertical-align: top; margin-right: 8px; }
 
 /* v2.6: calculation notes */

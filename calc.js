@@ -198,6 +198,22 @@
     return two || one;
   }
 
+  // Armatures de peau (poutres de grande hauteur, h >= 50 cm) : 3 cm2 par metre de parement, par face
+  function skinBars(h) {
+    if (!(h >= 0.5 - 1e-9)) return null;
+    var Aface = 3 * h;                                   // cm2 per face
+    var zone = h - 2 * 0.05;                             // between top and bottom bars
+    var nMin = Math.max(1, Math.ceil(zone / 0.25 - 1e-9) - 1);   // vertical spacing <= 25 cm
+    var opts = [10, 12, 14].map(function (phi) {
+      var n = Math.max(nMin, Math.ceil(Aface / barArea(phi) - 1e-9));
+      return { phi: phi, n: n, area: n * barArea(phi) };
+    });
+    var minA = Math.min.apply(null, opts.map(function (o) { return o.area; }));
+    var best = opts.filter(function (o) { return o.area <= 1.2 * minA + 1e-9; })[0];   // smallest diameter close to the minimum
+    best.Aface = Aface; best.spacing = zone / (best.n + 1);
+    return best;
+  }
+
   function beam(p) {
     // p: L (m), b, h (m), g, q (kN/m, g without self-weight), support "simple"|"fixed"|"cantilever", fc, fe (MPa)
     if (!positive([p.L, p.b, p.h, p.fc, p.fe]) || !(p.g >= 0) || !(p.q >= 0)) return null;
@@ -222,6 +238,7 @@
     var bendA = Mua > 0 ? bendingSteel(Mua, p.b, d, p.fc, p.fe) : null;
     var Amin = 0.23 * p.b * d * ft / p.fe * 1e4;
     var res = {
+      skin: skinBars(p.h),
       pp: pp, pu: pu, ps: ps, Mu: Mu, Mua: Mua, Ms: Ms, Vu: Vu, d: d,
       ok: bend.ok && (!bendA || bendA.ok), mu: bend.mu, muLim: bend.muLim,
       Amin: Amin, slender: p.h / L, deflection: defl, limit: limit,
@@ -438,6 +455,7 @@
     var st = Math.min(need > 0 ? At / need : 1, Math.min(0.9 * d, 0.40), At * p.fe / (0.4 * p.b));
     var total = L.reduce(function (s0, v0) { return s0 + v0; }, 0);
     return {
+      skin: skinBars(p.h),
       ok: ok, n: n, pp: pp, pu: G + Q, spans: spans, sups: sups, R: R, Vmax: Vmax,
       tau: tau, tauLim: tauLim, shearOk: tau <= tauLim, st: Math.floor(st * 100) / 100,
       Amin: Amin, volume: p.b * p.h * total, length: total
@@ -742,7 +760,7 @@
     };
   }
 
-  var api = { bendingSteel: bendingSteel, concrete: concrete, masonry: masonry, steel: steel, geometry: geometry, stairs: stairs, spiral: spiral, footing: footing, piles: piles, beam: beam, slab: slab, column: column, continuousBeam: continuousBeam, beamEnvelope: beamEnvelope, stairSteel: stairSteel, spiralSteel: spiralSteel, pileCage: pileCage, columnBending: columnBending, plaster: plaster, tiling: tiling, BLOCKS: BLOCKS };
+  var api = { bendingSteel: bendingSteel, skinBars: skinBars, concrete: concrete, masonry: masonry, steel: steel, geometry: geometry, stairs: stairs, spiral: spiral, footing: footing, piles: piles, beam: beam, slab: slab, column: column, continuousBeam: continuousBeam, beamEnvelope: beamEnvelope, stairSteel: stairSteel, spiralSteel: spiralSteel, pileCage: pileCage, columnBending: columnBending, plaster: plaster, tiling: tiling, BLOCKS: BLOCKS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.SMCalc = api;
 })(typeof window !== "undefined" ? window : globalThis);

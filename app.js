@@ -405,7 +405,7 @@
   function barLbl(b) { return b.n + " HA" + b.phi; }
 
   // cross-section of a rectangular member: bottom/top bars, stirrup
-  function rectSection(b, h, botBars, topBars, stirTxt, title, faceMode) {
+  function rectSection(b, h, botBars, topBars, stirTxt, title, faceMode, skin) {
     var W = 300, H = 230, maxW = 150, maxH = 160;
     var sc = Math.min(maxW / b, maxH / h), w = b * sc, hh = h * sc;
     var x = (W - w) / 2 + 10, y = 34, cov = Math.max(6, 0.035 * sc);
@@ -424,8 +424,16 @@
     }
     out += row(botBars, y + hh - cov - 5, RF.main);
     out += row(topBars, y + cov + 5, (topBars && topBars.note) ? RF.sec : RF.main);
+    if (skin) {
+      var ys1 = y + cov + 5, ys2 = y + hh - cov - 5;
+      for (var si = 1; si <= skin.n; si++) {
+        var yy0 = ys1 + (ys2 - ys1) * si / (skin.n + 1);
+        out += C_(x + cov + 4, yy0, 3.2, "#7c3aed") + C_(x + w - cov - 4, yy0, 3.2, "#7c3aed");
+      }
+    }
     out += dimH(x, x + w, y + hh + 16, cm(b)) + dimV(x - 12, y, y + hh, cm(h));
     var lx = x + w + 14;
+    if (skin) out += T_(lx, y + hh / 2 + 22, skin.n + " HA" + skin.phi + " / " + t("rf_face") + " (" + t("rf_skin") + ")", "start", "rf-lbl rf-purple");
     if (topBars && topBars.n) out += T_(lx, y + cov + 9, barLbl(topBars) + (topBars.note ? " " + topBars.note : ""));
     if (botBars && botBars.n) out += T_(lx, y + hh - cov - 1, barLbl(botBars));
     out += T_(lx, y + hh / 2 + 4, stirTxt, "start", "rf-lbl rf-green");
@@ -452,6 +460,13 @@
     // stirrups
     var step = Math.max(o.st * sc, 6);
     for (var xx = x0 + 6; xx < x1 - 3; xx += step) out += L_(xx, y + 4, xx, y + hh - 4, RF.stir, 1.1);
+    if (o.skin) {
+      for (var sk = 1; sk <= o.skin.n; sk++) {
+        var ysk = y + cov + (hh - 2 * cov) * sk / (o.skin.n + 1);
+        out += L_(x0 + 4, ysk, x1 - 4, ysk, "#7c3aed", 1.3, "3 3");
+      }
+      out += T_(x1 - 4, y + hh + 74, t("rf_skin_full") + " : " + o.skin.n + " HA" + o.skin.phi + " / " + t("rf_face"), "end", "rf-lbl rf-purple");
+    }
     // bottom bars per span
     var yb = y + hh - cov;
     o.spans.forEach(function (l, i) {
@@ -485,15 +500,15 @@
     }
     o.spans.forEach(function (l, i) { out += dimH(xs[i], xs[i + 1], y + hh + 50, m2(l)); });
     out += T_(W - 30, 18, o.stTxt, "end", "rf-lbl rf-green");
-    var svgs = [rfSvg(W, y + hh + 64, t("rf_elev"), out)];
+    var svgs = [rfSvg(W, y + hh + (o.skin ? 84 : 64), t("rf_elev"), out)];
     // sections
     var midBot = o.bottom.reduce(function (a, v) { return v && (!a || v.area > a.area) ? v : a; }, null);
     if (o.type === "cantilever") {
-      svgs.push(rectSection(o.b, o.h, { n: 2, phi: 10, layers: 1 }, o.endTop[0], o.stTxt, t("rf_sec_fixed")));
+      svgs.push(rectSection(o.b, o.h, { n: 2, phi: 10, layers: 1 }, o.endTop[0], o.stTxt, t("rf_sec_fixed"), false, o.skin));
     } else {
-      svgs.push(rectSection(o.b, o.h, midBot, { n: 2, phi: 10, layers: 1, note: t("rf_hangers") }, o.stTxt, t("rf_sec_span")));
+      svgs.push(rectSection(o.b, o.h, midBot, { n: 2, phi: 10, layers: 1, note: t("rf_hangers") }, o.stTxt, t("rf_sec_span"), false, o.skin));
       var supB = o.type === "fixed" ? o.endTop[0] : (o.supTop || []).reduce(function (a, v) { return v && (!a || v.area > a.area) ? v : a; }, null);
-      if (supB) svgs.push(rectSection(o.b, o.h, { n: 2, phi: Math.min(midBot ? midBot.phi : 12, 12), layers: 1 }, supB, o.stTxt, t("rf_sec_sup")));
+      if (supB) svgs.push(rectSection(o.b, o.h, { n: 2, phi: Math.min(midBot ? midBot.phi : 12, 12), layers: 1 }, supB, o.stTxt, t("rf_sec_sup"), false, o.skin));
     }
     return rfWrap(svgs, t("rf_beam_note"));
   }
@@ -894,7 +909,8 @@
       model: "Modèle", core: "marches en console encastrées dans le noyau", helix: "paillasse hélicoïdale développée sur la ligne de foulée",
       gAvg: "Giron moyen de la marche", heq: "Épaisseur équivalente", coreBars: "Aciers du noyau (minimum)", walk: "Longueur développée (ligne de foulée)",
       outer: "Diamètre extérieur", inner: "Diamètre du noyau / jour",
-      sign_by: "Ingénieur", sign_date: "Date", sign_visa: "Visa / cachet"
+      sign_by: "Ingénieur", sign_date: "Date", sign_visa: "Visa / cachet",
+      skin: "Armatures de peau", skin_no: "non requises"
     },
     en: {
       doc: "Calculation note", ref: "Reference", date: "Date", project: "Project", element: "Structure / element", author: "Prepared by",
@@ -936,7 +952,8 @@
       model: "Model", core: "steps cantilevering from the core", helix: "helical waist slab unfolded along the walking line",
       gAvg: "Mean step tread", heq: "Equivalent thickness", coreBars: "Core steel (minimum)", walk: "Unfolded length (walking line)",
       outer: "Outer diameter", inner: "Core / well diameter",
-      sign_by: "Engineer", sign_date: "Date", sign_visa: "Signature / stamp"
+      sign_by: "Engineer", sign_date: "Date", sign_visa: "Signature / stamp",
+      skin: "Skin reinforcement", skin_no: "not required"
     }
   };
   function nc(k) { var d = NC[lang] || NC.fr; return d[k] || NC.fr[k] || k; }
@@ -969,6 +986,11 @@
       [nc("As"), "As = Mu / (z fsu)", F(bs.As, 2) + " cm²"]
     );
     return rows;
+  }
+  function skinNoteRow(sk, h) {
+    if (!sk) return [nc("skin"), "h = " + F(h * 100, 0) + " cm < 50 cm", nc("skin_no")];
+    return [nc("skin"), "h ≥ 50 cm : Ap = 3 cm²/m × h = 3 × " + F(h, 2) + " (" + (lang === "en" ? "per face" : "par face") + ") ; e ≤ 25 cm",
+      F(sk.Aface, 2) + " cm² → " + sk.n + " HA" + sk.phi + " / face (" + F(sk.area, 2) + " cm²)"];
   }
   function noteButton(note) {
     var id = "n" + (++noteSeq);
@@ -1043,6 +1065,7 @@
     var st = bendRows(sup === "cantilever" ? nc("top") : nc("bottom"), r.Mu, inp.b, r.d, fc, fe);
     if (r.Mua > 0) st = st.concat(bendRows(nc("top") + " (" + nc("Ma").toLowerCase() + ")", r.Mua, inp.b, r.d, fc, fe));
     st.push([nc("Amin"), "Amin = 0,23 b d ft28 / fe", F(r.Amin, 2) + " cm²"]);
+    st.push(skinNoteRow(r.skin, inp.h));
     sections.push({ h: nc("s_steel"), rows: st });
     if (r.ok) {
       var ck = [
@@ -1057,6 +1080,7 @@
       var res = [[sup === "cantilever" ? nc("top") : nc("bottom"), F(r.As, 2) + " cm²", r.bars.n + " HA" + r.bars.phi + " (" + F(r.bars.area, 2) + " cm²)" + (r.bars.layers === 2 ? " — 2 lits" : "")]];
       if (r.barsA) res.push([nc("top") + " (" + nc("Ma").toLowerCase() + ")", F(r.Asa, 2) + " cm²", r.barsA.n + " HA" + r.barsA.phi + " (" + F(r.barsA.area, 2) + " cm²)"]);
       if (sup !== "cantilever") res.push([nc("hangers"), "", "2 HA10"]);
+      if (r.skin) res.push([nc("skin"), "", r.skin.n + " HA" + r.skin.phi + " / face (" + (2 * r.skin.n) + " HA" + r.skin.phi + ")"]);
       res.push([nc("stirrups"), "", "HA8, 2 " + (lang === "en" ? "legs" : "brins") + ", e = " + F(r.st * 100, 0) + " cm"]);
       sections.push({ h: nc("s_res"), rows: res });
     }
@@ -1084,6 +1108,7 @@
     r.spans.forEach(function (s, i) { if (s.ok) st.push([nc("bottom") + " " + (i + 1), "Mu = " + F(s.M, 2) + " kN·m → As = Mu / (z fsu)", F(s.As, 2) + " cm² → " + s.bars.n + " HA" + s.bars.phi]); });
     r.sups.forEach(function (s) { if (s.ok) st.push([nc("top") + " " + (s.j + 1), "Mu = " + F(-s.M, 2) + " kN·m → As = Mu / (z fsu)", F(s.As, 2) + " cm² → " + s.bars.n + " HA" + s.bars.phi]); });
     st.push([nc("Amin"), "0,23 b d ft28 / fe", F(r.Amin, 2) + " cm²"]);
+    st.push(skinNoteRow(r.skin, inp.h));
     sections.push({ h: nc("s_steel"), rows: st });
     sections.push({ h: nc("s_check"), rows: [
       [nc("tau"), "τu = Vmax / (b d)", F(r.tau, 3) + " MPa"],
@@ -1683,7 +1708,13 @@
       showResult("fdRes", resultTable(rows) + drw + noteButton(noteFooting({ G: num("fdG"), Q: num("fdQ"), q: num("fdq"), fe: num("fdFe") }, r, drw)));
     };
 
-    function barsTxt(b) {
+    function skinTxt(sk) {
+    return sk.n + " HA" + sk.phi + " / " + t("rf_face") + " (" + (2 * sk.n) + " HA" + sk.phi + ", e ≈ " + fmt(sk.spacing * 100, 0) + " cm)";
+  }
+  function skinRow(sk) {
+    return sk ? [t("r_bm_skin"), fmt(sk.Aface, 2) + " cm² / " + t("rf_face") + " → " + skinTxt(sk)] : [t("r_bm_skin"), t("r_bm_skin_no")];
+  }
+  function barsTxt(b) {
       return b.n + " HA" + b.phi + (b.layers === 2 ? " " + t("r_bm_2layers") : "");
     }
     var bmS = document.getElementById("bmS");
@@ -1716,6 +1747,7 @@
       r.sups.forEach(function (s) {
         rows.push([t("r_bm_support") + " " + (s.j + 1) + " : M−", fmt(-s.M, 1) + " kN·m" + (s.ok ? " → " + fmt(s.As, 2) + " cm² → " + barsTxt(s.bars) + " " + t("r_bm_top") : " ⚠️")]);
       });
+      rows.push(skinRow(r.skin));
       rows.push([t("r_bm_Vmax"), fmt(r.Vmax, 1) + " kN"]);
       rows.push([t("r_bm_tau"), fmt(r.tau, 2) + " MPa " + (r.shearOk ? "≤ " : "> ") + fmt(r.tauLim, 2) + (r.shearOk ? " ✅" : " ⚠️")]);
       rows.push([t("r_bm_st"), "HA8 " + t("r_bm_legs") + " e = " + fmt(r.st * 100, 0) + " cm " + t("r_bm_near_sup")]);
@@ -1730,7 +1762,7 @@
       if (r.ok) cExtra += drawBeam({
         type: "continuous", spans: sp, b: num("bmB"), h: num("bmH"),
         bottom: r.spans.map(function (s0) { return s0.bars; }), supTop: r.sups.map(function (s0) { return s0.bars; }), endTop: [],
-        st: r.st, stTxt: t("r_bm_st") + " HA8 e = " + cm(r.st)
+        st: r.st, stTxt: t("r_bm_st") + " HA8 e = " + cm(r.st), skin: r.skin
       });
       html += cExtra;
       if (r.ok) html += noteButton(noteContBeam({ spans: sp, b: num("bmB"), h: num("bmH"), g: num("bmG"), q: num("bmQ"), fc: num("bmFc"), fe: num("bmFe") }, r, cExtra));
@@ -1760,6 +1792,7 @@
       rows.push([t(sup === "cantilever" ? "r_bm_As_top" : "r_bm_As"), fmt(r.As, 2) + " cm² → " + barsTxt(r.bars) + " (" + fmt(r.bars.area, 2) + " cm²)"]);
       if (r.Asa) rows.push([t("r_bm_Asa"), fmt(r.Asa, 2) + " cm² → " + barsTxt(r.barsA) + " (" + fmt(r.barsA.area, 2) + " cm²)"]);
       rows.push([t("r_bm_Amin"), fmt(r.Amin, 2) + " cm²"]);
+      rows.push(skinRow(r.skin));
       rows.push([t("r_bm_tau"), fmt(r.tau, 2) + " MPa " + (r.shearOk ? "≤ " : "> ") + fmt(r.tauLim, 2) + (r.shearOk ? " ✅" : " ⚠️")]);
       rows.push([t("r_bm_st"), "HA8 " + t("r_bm_legs") + " e = " + fmt(r.st * 100, 0) + " cm"]);
       if (r.deflExempt) rows.push([t("r_bm_defl"), t("r_bm_defl_ok") + " ✅"]);
@@ -1773,7 +1806,7 @@
         type: sup, spans: [num("bmL")], b: num("bmB"), h: num("bmH"),
         bottom: sup === "cantilever" ? [{ n: 2, phi: 10, layers: 1, area: 1.57 }] : [r.bars],
         supTop: [], endTop: sup === "cantilever" ? [r.bars] : (r.barsA ? [r.barsA] : []),
-        st: r.st, stTxt: t("r_bm_st") + " HA8 e = " + cm(r.st)
+        st: r.st, stTxt: t("r_bm_st") + " HA8 e = " + cm(r.st), skin: r.skin
       });
       html += bExtra + noteButton(noteBeam({ support: sup, L: num("bmL"), b: num("bmB"), h: num("bmH"), g: num("bmG"), q: num("bmQ"), fc: num("bmFc"), fe: num("bmFe") }, r, bExtra));
       showResult("bmRes", html);
