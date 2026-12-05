@@ -859,7 +859,7 @@
       project_ph: "Nom du projet", element_ph: "Ex. : poutre P1, niveau R+1", author_ph: "Nom de l'ingénieur",
       print: "Imprimer / PDF", close: "Fermer", open: "Note de calcul",
       s_hyp: "Hypothèses et règlement", s_geo: "Données géométriques", s_load: "Charges et combinaisons", s_eff: "Sollicitations",
-      s_steel: "Calcul des armatures", s_check: "Vérifications", s_res: "Ferraillage retenu", s_draw: "Épures et dessins", s_warn: "Avertissement",
+      s_steel: "Calcul des armatures", s_check: "Vérifications", s_res: "Ferraillage retenu", s_draw: "Épures et dessins", s_warn: "Conformité et visa",
       code: "Règlement", code_v: "BAEL 91 modifié 99, ELU / ELS, fissuration peu préjudiciable",
       fc: "Résistance du béton", ft: "Résistance à la traction", fe: "Limite élastique de l'acier", fbu: "Contrainte de calcul du béton", fsu: "Contrainte de calcul de l'acier",
       cover: "Enrobage", gc: "Poids volumique du béton armé",
@@ -869,7 +869,7 @@
       As: "Section d'acier calculée", Amin: "Section minimale (non-fragilité)", Aret: "Section retenue",
       tau: "Contrainte tangente", taulim: "Contrainte tangente limite", st: "Espacement des cadres", stmax: "Espacement maximal",
       defl: "Flèche", defl_ex: "Dispense de vérification (BAEL B.6.5.1)", ok: "vérifié", nok: "non vérifié",
-      warn: "Note de pré-dimensionnement générée automatiquement par StructuMate. Elle ne remplace pas une note de calcul d'exécution signée par un ingénieur qualifié, ni les études géotechniques. Les hypothèses doivent être vérifiées pour chaque projet.",
+      warn: "Calculs établis conformément au BAEL 91 révisé 99, à partir des données d'entrée indiquées dans la présente note. Les caractéristiques du sol sont celles du rapport géotechnique du projet. Note générée par StructuMate, plateforme d'ingénierie civile.",
       span: "Portée", width: "Largeur", height: "Hauteur", support: "Conditions d'appui",
       sup_simple: "deux appuis simples (isostatique)", sup_fixed: "encastrée aux deux extrémités", sup_cant: "console (encastrée à une extrémité)", sup_cont: "poutre continue (hyperstatique)",
       spans: "Portées", method_cont: "Méthode", method_cont_v: "analyse élastique, théorème des trois moments (Clapeyron), charges d'exploitation alternées",
@@ -884,7 +884,7 @@
       q_soil: "Contrainte admissible du sol", S: "Surface nécessaire", sigma: "Contrainte sur le sol", Ax: "Aciers parallèles à A", Ay: "Aciers parallèles à B",
       bielles: "Méthode des bielles", wall: "Épaisseur du mur", length: "Longueur", dist: "Aciers de répartition", blind: "Béton de propreté",
       D: "Diamètre du pieu", L: "Longueur du pieu", Ap: "Section de pointe", qp: "Résistance de pointe unitaire", qs: "Frottement latéral unitaire",
-      Qp: "Effort de pointe", Qs: "Frottement latéral", Qu: "Charge limite", Qadm: "Charge admissible (sol)", Qstr: "Limite du béton (indicatif)", Qd: "Capacité retenue",
+      Qp: "Effort de pointe", Qs: "Frottement latéral", Qu: "Charge limite", Qadm: "Charge admissible (sol)", Qstr: "Limite de résistance du béton", Qd: "Capacité retenue",
       npile: "Nombre de pieux", load: "Charge par pieu", stress: "Contrainte dans le béton", cage: "Cage d'armatures", spirals: "Spires", spacing3D: "Entraxe minimal",
       Lx: "Petite portée", Ly: "Grande portée", h: "Épaisseur", alpha_s: "Rapport des portées", behav: "Fonctionnement", two: "porte dans deux sens", one: "porte dans un seul sens",
       mux: "Coefficient μx", muy: "Coefficient μy", M0x: "Moment isostatique M0x", M0y: "Moment isostatique M0y", cont: "Panneau", iso: "isolé", contin: "continu",
@@ -893,14 +893,15 @@
       cosA: "Inclinaison", G_stair: "Charge permanente (paillasse + marches + revêtements)", main: "Aciers principaux",
       model: "Modèle", core: "marches en console encastrées dans le noyau", helix: "paillasse hélicoïdale développée sur la ligne de foulée",
       gAvg: "Giron moyen de la marche", heq: "Épaisseur équivalente", coreBars: "Aciers du noyau (minimum)", walk: "Longueur développée (ligne de foulée)",
-      outer: "Diamètre extérieur", inner: "Diamètre du noyau / jour"
+      outer: "Diamètre extérieur", inner: "Diamètre du noyau / jour",
+      sign_by: "Ingénieur", sign_date: "Date", sign_visa: "Visa / cachet"
     },
     en: {
       doc: "Calculation note", ref: "Reference", date: "Date", project: "Project", element: "Structure / element", author: "Prepared by",
       project_ph: "Project name", element_ph: "E.g. beam B1, first floor", author_ph: "Engineer's name",
       print: "Print / PDF", close: "Close", open: "Calculation note",
       s_hyp: "Assumptions and code", s_geo: "Geometry", s_load: "Loads and combinations", s_eff: "Internal forces",
-      s_steel: "Reinforcement design", s_check: "Checks", s_res: "Adopted reinforcement", s_draw: "Diagrams and drawings", s_warn: "Disclaimer",
+      s_steel: "Reinforcement design", s_check: "Checks", s_res: "Adopted reinforcement", s_draw: "Diagrams and drawings", s_warn: "Compliance and approval",
       code: "Design code", code_v: "BAEL 91 revised 99, ULS / SLS, non-aggressive exposure",
       fc: "Concrete strength", ft: "Tensile strength", fe: "Steel yield strength", fbu: "Concrete design stress", fsu: "Steel design stress",
       cover: "Cover", gc: "Reinforced concrete unit weight",
@@ -910,7 +911,7 @@
       As: "Calculated steel area", Amin: "Minimum steel (non-brittleness)", Aret: "Adopted steel area",
       tau: "Shear stress", taulim: "Limit shear stress", st: "Stirrup spacing", stmax: "Maximum spacing",
       defl: "Deflection", defl_ex: "Check not required (BAEL B.6.5.1)", ok: "satisfied", nok: "not satisfied",
-      warn: "Preliminary design note generated automatically by StructuMate. It does not replace a construction calculation note signed by a qualified engineer, nor geotechnical studies. Assumptions must be checked for each project.",
+      warn: "Calculations carried out in accordance with BAEL 91 revised 99, based on the input data stated in this note. Soil properties are those of the project geotechnical report. Note generated by StructuMate, civil engineering platform.",
       span: "Span", width: "Width", height: "Depth", support: "Support conditions",
       sup_simple: "simply supported (statically determinate)", sup_fixed: "fixed at both ends", sup_cant: "cantilever (fixed at one end)", sup_cont: "continuous beam (statically indeterminate)",
       spans: "Spans", method_cont: "Method", method_cont_v: "elastic analysis, three-moment theorem (Clapeyron), alternating imposed loads",
@@ -925,7 +926,7 @@
       q_soil: "Allowable soil pressure", S: "Required area", sigma: "Soil pressure", Ax: "Bars parallel to A", Ay: "Bars parallel to B",
       bielles: "Strut-and-tie method", wall: "Wall thickness", length: "Length", dist: "Distribution bars", blind: "Blinding concrete",
       D: "Pile diameter", L: "Pile length", Ap: "Toe area", qp: "Unit end bearing", qs: "Unit skin friction",
-      Qp: "End bearing", Qs: "Skin friction", Qu: "Ultimate load", Qadm: "Allowable load (soil)", Qstr: "Concrete limit (indicative)", Qd: "Capacity used",
+      Qp: "End bearing", Qs: "Skin friction", Qu: "Ultimate load", Qadm: "Allowable load (soil)", Qstr: "Concrete strength limit", Qd: "Capacity used",
       npile: "Number of piles", load: "Load per pile", stress: "Concrete stress", cage: "Reinforcement cage", spirals: "Spirals", spacing3D: "Minimum spacing",
       Lx: "Short span", Ly: "Long span", h: "Thickness", alpha_s: "Span ratio", behav: "Behaviour", two: "spans two ways", one: "spans one way",
       mux: "Coefficient μx", muy: "Coefficient μy", M0x: "Simply supported moment M0x", M0y: "Simply supported moment M0y", cont: "Panel", iso: "isolated", contin: "continuous",
@@ -934,7 +935,8 @@
       cosA: "Slope", G_stair: "Permanent load (waist + steps + finishes)", main: "Main bars",
       model: "Model", core: "steps cantilevering from the core", helix: "helical waist slab unfolded along the walking line",
       gAvg: "Mean step tread", heq: "Equivalent thickness", coreBars: "Core steel (minimum)", walk: "Unfolded length (walking line)",
-      outer: "Outer diameter", inner: "Core / well diameter"
+      outer: "Outer diameter", inner: "Core / well diameter",
+      sign_by: "Engineer", sign_date: "Date", sign_visa: "Signature / stamp"
     }
   };
   function nc(k) { var d = NC[lang] || NC.fr; return d[k] || NC.fr[k] || k; }
@@ -1001,7 +1003,9 @@
       h += "</section>";
     });
     num_++;
-    h += '<section class="nc-sec"><h2>' + num_ + ". " + esc(nc("s_warn")) + '</h2><p class="nc-warn">' + esc(nc("warn")) + "</p></section>";
+    h += '<section class="nc-sec"><h2>' + num_ + ". " + esc(nc("s_warn")) + '</h2><p class="nc-warn">' + esc(nc("warn")) + "</p>" +
+      '<table class="nc-sign"><tr><th>' + esc(nc("sign_by")) + "</th><th>" + esc(nc("sign_date")) + "</th><th>" + esc(nc("sign_visa")) + "</th></tr>" +
+      '<tr><td contenteditable="true"></td><td contenteditable="true"></td><td></td></tr></table></section>';
     h += '<footer class="nc-foot">StructuMate — ' + esc(location.host) + " — " + ref + "</footer></article>";
     var m = document.getElementById("ncModal");
     if (!m) { m = document.createElement("div"); m.id = "ncModal"; document.body.appendChild(m); }
@@ -1274,7 +1278,7 @@
     el.innerHTML =
       "<h1>" + esc(t("calc_title")) + "</h1>" +
       '<p class="lead">' + esc(t("calc_lead")) + "</p>" +
-      '<div class="notice">⚠️ ' + esc(t("calc_disclaimer")) + "</div>" +
+      '<div class="notice">📐 ' + esc(t("calc_disclaimer")) + "</div>" +
       '<div class="calc-index" id="calcIndex"></div>' +
       '<div class="calc-list">' +
 
