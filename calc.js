@@ -764,3 +764,243 @@
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.SMCalc = api;
 })(typeof window !== "undefined" ? window : globalThis);
+
+// ===== Chaussées : solveur multicouche (Burmister) + méthode LCPC-SETRA 1994 =====
+(function () {
+// Multilayer linear elastic solver (Burmister), bonded interfaces, circular loads (Huang formulation)
+function besselJ0(x){var ax=Math.abs(x),y,ans1,ans2,z,xx;if(ax<8){y=x*x;ans1=57568490574.0+y*(-13362590354.0+y*(651619640.7+y*(-11214424.18+y*(77392.33017+y*(-184.9052456)))));ans2=57568490411.0+y*(1029532985.0+y*(9494680.718+y*(59272.64853+y*(267.8532712+y))));return ans1/ans2;}z=8/ax;y=z*z;xx=ax-0.785398164;ans1=1+y*(-0.1098628627e-2+y*(0.2734510407e-4+y*(-0.2073370639e-5+y*0.2093887211e-6)));ans2=-0.1562499995e-1+y*(0.1430488765e-3+y*(-0.6911147651e-5+y*(0.7621095161e-6-y*0.934935152e-7)));return Math.sqrt(0.636619772/ax)*(Math.cos(xx)*ans1-z*Math.sin(xx)*ans2);}
+function besselJ1(x){var ax=Math.abs(x),y,ans1,ans2,z,xx,ans;if(ax<8){y=x*x;ans1=x*(72362614232.0+y*(-7895059235.0+y*(242396853.1+y*(-2972611.439+y*(15704.48260+y*(-30.16036606))))));ans2=144725228442.0+y*(2300535178.0+y*(18583304.74+y*(99447.43394+y*(376.9991397+y))));return ans1/ans2;}z=8/ax;y=z*z;xx=ax-2.356194491;ans1=1+y*(0.183105e-2+y*(-0.3516396496e-4+y*(0.2457520174e-5+y*(-0.240337019e-6))));ans2=0.04687499995+y*(-0.2002690873e-3+y*(0.8449199096e-5+y*(-0.88228987e-6+y*0.105787412e-6)));ans=Math.sqrt(0.636619772/ax)*(Math.cos(xx)*ans1-z*Math.sin(xx)*ans2);return x<0?-ans:ans;}
+
+function solveLinear(M, b){var n=b.length;for(var c=0;c<n;c++){var p=c,mx=Math.abs(M[c][c]);for(var r=c+1;r<n;r++){var v=Math.abs(M[r][c]);if(v>mx){mx=v;p=r;}}if(p!==c){var tm=M[p];M[p]=M[c];M[c]=tm;var tb=b[p];b[p]=b[c];b[c]=tb;}var d=M[c][c];if(Math.abs(d)<1e-300)d=1e-300;for(r=c+1;r<n;r++){var f=M[r][c]/d;if(f===0)continue;for(var k=c;k<n;k++)M[r][k]-=f*M[c][k];b[r]-=f*b[c];}}var x=new Array(n);for(r=n-1;r>=0;r--){var s=b[r];for(k=r+1;k<n;k++)s-=M[r][k]*x[k];x[r]=s/M[r][r];}return x;}
+
+// layers: [{h (m), E (MPa), nu}], last layer h = Infinity
+function makeModel(layers){
+  var n=layers.length, H=0, lam=[0];
+  for(var i=0;i<n-1;i++){H+=layers[i].h;}
+  var acc=0; for(i=0;i<n-1;i++){acc+=layers[i].h;lam.push(acc/H);}
+  return {n:n,H:H,lam:lam,L:layers};
+}
+// coefficient row helpers for layer i at normalized depth l: returns arrays over [A,B,C,D] for kernels
+function kern(model,i,m,l){
+  var Li=model.L[i], nu=Li.nu, E=Li.E, lam=model.lam;
+  var top=lam[i], bot=(i<model.n-1)?lam[i+1]:null;
+  var e1=(bot===null)?0:Math.exp(-m*(bot-l)), e2=Math.exp(-m*(l-top));
+  var k=(1+nu)/E;
+  return {
+    sz:[-m*e1, -m*e2, m*(1-2*nu-m*l)*e1, -m*(1-2*nu+m*l)*e2],
+    t:[m*e1, -m*e2, m*(2*nu+m*l)*e1, m*(2*nu-m*l)*e2],
+    w:[-k*e1, k*e2, k*(2-4*nu-m*l)*e1, k*(2-4*nu+m*l)*e2],
+    u:[k*e1, k*e2, k*(1+m*l)*e1, -k*(1-m*l)*e2],
+    // for sigma_r / sigma_t: P = [A + C(1+ml)]e1 + [B - D(1-ml)]e2 ; Q = C e1 - D e2
+    P:[e1, e2, (1+m*l)*e1, -(1-m*l)*e2],
+    Q:[0,0,e1,-e2]
+  };
+}
+function coeffs(model,m){
+  var n=model.n, N=4*n-2, M=[], b=[];
+  for(var r=0;r<N;r++){M.push(new Array(N).fill(0));b.push(0);}
+  function col(i,j){ // index of coefficient j (0..3) of layer i; last layer has only B,D
+    if(i<n-1) return 4*i+j;
+    if(j===1) return 4*(n-1); if(j===3) return 4*(n-1)+1; return -1;
+  }
+  var row=0, K=kern(model,0,m,0);
+  for(var j=0;j<4;j++){var c=col(0,j); if(c>=0){M[row][c]+=K.sz[j]; M[row+1][c]+=K.t[j];}}
+  b[row]=-m; b[row+1]=0; row+=2;
+  for(var i=0;i<n-1;i++){
+    var l=model.lam[i+1], Ka=kern(model,i,m,l), Kb=kern(model,i+1,m,l);
+    ["sz","t","w","u"].forEach(function(key){
+      for(var j=0;j<4;j++){var ca=col(i,j); if(ca>=0) M[row][ca]+=Ka[key][j]; var cb=col(i+1,j); if(cb>=0) M[row][cb]-=Kb[key][j];}
+      row++;
+    });
+  }
+  var x=solveLinear(M,b);
+  return function(i,j){var c=col(i,j);return c<0?0:x[c];};
+}
+function layerAt(model,z){ // z in m; at interfaces pick layer given by side
+  var acc=0;
+  for(var i=0;i<model.n-1;i++){ if(z<acc+model.L[i].h-1e-9) return i; acc+=model.L[i].h; }
+  return model.n-1;
+}
+// response at radial distances rs (m) for a single circular load (q MPa, a m), at depth z in layer i
+// returns per r: {sz, sr, st, w} (stress MPa, w in m)  -- compression negative here? (Huang: sz = -q at surface under load)
+var GL=[[-0.9602898565,0.1012285363],[-0.7966664774,0.2223810345],[-0.5255324099,0.3137066459],[-0.1834346425,0.3626837834],[0.1834346425,0.3626837834],[0.5255324099,0.3137066459],[0.7966664774,0.2223810345],[0.9602898565,0.1012285363]];
+function response(model,i,z,q,a,rs,opts){
+  opts=opts||{};
+  var H=model.H, l=z/H, alpha=a/H, nu=model.L[i].nu;
+  var res=rs.map(function(){return {sz:0,sr:0,st:0,w:0,dw:0};});
+  var rhos=rs.map(function(r){return r/H;});
+  // depth decay: distance to nearest of surface influence ~ l ; integrate until exp(-m*l) negligible or cap
+  var mMax = l>1e-6 ? Math.min(60/l, (opts.mcap||3000)/alpha) : (opts.mcap||3000)/alpha;
+  var dm = Math.min(Math.PI/alpha, Math.PI/Math.max(alpha, Math.max.apply(null,rhos.concat([alpha]))))/4;
+  for(var m0=0;m0<mMax;m0+=dm){
+    for(var g=0;g<GL.length;g++){
+      var m=m0+dm*(GL[g][0]+1)/2, wgt=GL[g][1]*dm/2;
+      if(m<=0) continue;
+      var C=coeffs(model,m), K=kern(model,i,m,l);
+      var A=[C(i,0),C(i,1),C(i,2),C(i,3)];
+      var dot=function(v){return v[0]*A[0]+v[1]*A[1]+v[2]*A[2]+v[3]*A[3];};
+      var sz=dot(K.sz), P=dot(K.P), Q=dot(K.Q), w=dot(K.w);
+      var f=wgt*besselJ1(m*alpha)/m;
+      for(var k=0;k<rhos.length;k++){
+        var rho=rhos[k], j0=besselJ0(m*rho), j1r = rho>1e-9 ? besselJ1(m*rho)/rho : m/2;
+        res[k].sz += f*sz*j0;
+        res[k].sr += f*((m*j0 - j1r)*P + 2*nu*m*j0*Q);
+        res[k].st += f*(j1r*P + 2*nu*m*j0*Q);
+        res[k].w  += f*w*j0;
+        res[k].dw += -wgt*besselJ1(m*alpha)*w*besselJ1(m*rho);
+      }
+    }
+  }
+  return res.map(function(R){return {sz:q*alpha*R.sz, sr:q*alpha*R.sr, st:q*alpha*R.st, w:q*alpha*R.w*H, dw:q*alpha*R.dw};});
+}
+
+// Multi-point evaluation sharing the coefficient solve for each m. pts: [{i, z, rs:[...] , mcap}]
+function responseMulti(model,q,a,pts){
+  var H=model.H, alpha=a/H;
+  var P=pts.map(function(p){var l=p.z/H;return {i:p.i,l:l,nu:model.L[p.i].nu,rhos:p.rs.map(function(r){return r/H;}),
+    mMax: l>1e-6?Math.min(60/l,(p.mcap||1500)/alpha):(p.mcap||600)/alpha,
+    res:p.rs.map(function(){return {sz:0,sr:0,st:0,w:0,dw:0};})};});
+  var mMaxAll=Math.max.apply(null,P.map(function(p){return p.mMax;}));
+  var rmax=0;P.forEach(function(p){p.rhos.forEach(function(r){if(r>rmax)rmax=r;});});
+  var dm=Math.min(Math.PI/alpha, Math.PI/Math.max(alpha,rmax))/4;
+  for(var m0=0;m0<mMaxAll;m0+=dm){
+    for(var g=0;g<GL.length;g++){
+      var m=m0+dm*(GL[g][0]+1)/2, wgt=GL[g][1]*dm/2; if(m<=0) continue;
+      var C=null, ja=besselJ1(m*alpha), f=wgt*ja/m;
+      for(var pi=0;pi<P.length;pi++){
+        var p=P[pi]; if(m0>=p.mMax) continue;
+        if(!C) C=coeffs(model,m);
+        var K=kern(model,p.i,m,p.l), A=[C(p.i,0),C(p.i,1),C(p.i,2),C(p.i,3)];
+        var dot=function(v){return v[0]*A[0]+v[1]*A[1]+v[2]*A[2]+v[3]*A[3];};
+        var sz=dot(K.sz), PP=dot(K.P), Q=dot(K.Q), w=dot(K.w);
+        for(var k=0;k<p.rhos.length;k++){
+          var rho=p.rhos[k], j0=besselJ0(m*rho), j1=besselJ1(m*rho), j1r=rho>1e-9?j1/rho:m/2, R=p.res[k];
+          R.sz+=f*sz*j0; R.sr+=f*((m*j0-j1r)*PP+2*p.nu*m*j0*Q); R.st+=f*(j1r*PP+2*p.nu*m*j0*Q); R.w+=f*w*j0; R.dw+=-wgt*ja*w*j1;
+        }
+      }
+    }
+  }
+  return P.map(function(p){return p.res.map(function(R){return {sz:q*alpha*R.sz,sr:q*alpha*R.sr,st:q*alpha*R.st,w:q*alpha*R.w*H,dw:q*alpha*R.dw};});});
+}
+
+
+var PaveB = { makeModel: makeModel, response: response, responseMulti: responseMulti };
+// Dimensionnement de chaussées – méthode rationnelle LCPC-SETRA 1994 (type Alizé-LCPC)
+var PAVE_MAT = {
+  // bitumineux : E15 = module à 15 °C 10 Hz, E10 = module à 10 °C 10 Hz, eps6 (µdéf, 10 °C 25 Hz), b = pente (−1/b = 5), SN, kc
+  bbsg: { name: "BBSG (béton bitumineux semi-grenu)", type: "bit", E15: 5400, E10: 7200, eps6: 100, inv_b: 5, SN: 0.25, kc: 1.1, nu: 0.35 },
+  gb2:  { name: "Grave-bitume classe 2 (GB2)", type: "bit", E15: 9300, E10: 12300, eps6: 80, inv_b: 5, SN: 0.3, kc: 1.3, nu: 0.35 },
+  gb3:  { name: "Grave-bitume classe 3 (GB3)", type: "bit", E15: 9300, E10: 12300, eps6: 90, inv_b: 5, SN: 0.3, kc: 1.3, nu: 0.35 },
+  eme2: { name: "Enrobé à module élevé classe 2 (EME2)", type: "bit", E15: 14000, E10: 16900, eps6: 130, inv_b: 5, SN: 0.25, kc: 1.0, nu: 0.35 },
+  // graves non traitées : module = min(K × module de la couche inférieure ; Emax), sous-couches de 0,25 m maximum
+  gnt1: { name: "GNT catégorie 1 (gnt1)", type: "gnt", K: 3, Emax: 600, nu: 0.35 },
+  gnt2: { name: "GNT catégorie 2 (gnt2)", type: "gnt", K: 2.5, Emax: 400, nu: 0.35 },
+  gnt3: { name: "GNT catégorie 3 (gnt3)", type: "gnt", K: 2, Emax: 200, nu: 0.35 }
+};
+var PAVE_CLASSES = [ // MJA PL/j/sens
+  { c: "T5", max: 25, risk: 30 }, { c: "T4", max: 50, risk: 30 }, { c: "T3-", max: 85, risk: 25 }, { c: "T3+", max: 150, risk: 25 },
+  { c: "T2", max: 300, risk: 12 }, { c: "T1", max: 750, risk: 5 }, { c: "T0", max: 2000, risk: 2 }, { c: "TS", max: 5000, risk: 1 }, { c: "TEX", max: Infinity, risk: 1 }
+];
+function paveClass(mja) { for (var i = 0; i < PAVE_CLASSES.length; i++) if (mja < PAVE_CLASSES[i].max) return PAVE_CLASSES[i]; return PAVE_CLASSES[PAVE_CLASSES.length - 1]; }
+function pfClass(E) { return E < 20 ? "PF0" : E < 50 ? "PF1" : E < 120 ? "PF2" : E < 200 ? "PF3" : "PF4"; }
+// fractile u de la loi normale pour un risque r (%) : u = Φ^-1(r)
+function normInv(p) {
+  var a = [-3.969683028665376e1, 2.209460984245205e2, -2.759285104469687e2, 1.383577518672690e2, -3.066479806614716e1, 2.506628277459239];
+  var b = [-5.447609879822406e1, 1.615858368580409e2, -1.556989798598866e2, 6.680131188771972e1, -1.328068155288572e1];
+  var c = [-7.784894002430293e-3, -3.223964580411365e-1, -2.400758277161838, -2.549732539343734, 4.374664141464968, 2.938163982698783];
+  var d = [7.784695709041462e-3, 3.224671290700398e-1, 2.445134137142996, 3.754408661907416];
+  var q, r;
+  if (p < 0.02425) { q = Math.sqrt(-2 * Math.log(p)); return (((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5]) / ((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1); }
+  if (p > 1 - 0.02425) { q = Math.sqrt(-2 * Math.log(1 - p)); return -(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5]) / ((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1); }
+  q = p - 0.5; r = q * q;
+  return (((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q / (((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1);
+}
+function cumulTraffic(mja, years, rate, mode) {
+  var n = years, i = rate / 100, f;
+  if (mode === "geo") f = i > 0 ? (Math.pow(1 + i, n) - 1) / i : n;
+  else f = n + i * n * (n - 1) / 2;
+  return { N: 365 * mja * f, factor: f };
+}
+function shFromH(h) { return h <= 0.10 ? 0.01 : (h >= 0.15 ? 0.025 : 0.01 + 0.3 * (h - 0.10)); }   // m
+function ksFromE(E) { return E < 50 ? 1 / 1.2 : (E < 120 ? 1 / 1.1 : 1); }
+
+// p: { layers: [{mat, h}], soilE, NE, risk (%), A (εz), theta (°C, 15) }
+function paveDesign(p) {
+  var layers = p.layers.filter(function (l) { return l && PAVE_MAT[l.mat] && l.h > 0; });
+  if (!layers.length || !(p.soilE > 0) || !(p.NE > 0)) return null;
+  // build calculation model bottom-up for GNT moduli
+  var model = [], Ebelow = p.soilE, built = [];
+  for (var k = layers.length - 1; k >= 0; k--) {
+    var L = layers[k], M = PAVE_MAT[L.mat];
+    if (M.type === "gnt") {
+      var nSub = Math.max(1, Math.ceil(L.h / 0.25 - 1e-9)), hs = L.h / nSub, subs = [];
+      for (var s = 0; s < nSub; s++) { Ebelow = Math.min(M.K * Ebelow, M.Emax); subs.push({ h: hs, E: Ebelow, nu: M.nu, mat: L.mat, layer: k, sub: s }); }
+      built = subs.reverse().concat(built);
+    } else {
+      built.unshift({ h: L.h, E: M.E15, nu: M.nu, mat: L.mat, layer: k });
+      Ebelow = M.E15;
+    }
+  }
+  built.push({ h: Infinity, E: p.soilE, nu: 0.35, mat: "sol", layer: layers.length });
+  // positions of interest
+  var z = 0, pts = [];
+  built.forEach(function (b, idx) {
+    if (b.h === Infinity) { pts.push({ idx: idx, z: z, where: "top", mat: "sol" }); return; }
+    pts.push({ idx: idx, z: z, where: "top", mat: b.mat, layer: b.layer, sub: b.sub });
+    z += b.h;
+    pts.push({ idx: idx, z: z, where: "base", mat: b.mat, layer: b.layer, sub: b.sub });
+  });
+  var md = PaveB.makeModel(built.map(function (b) { return { h: b.h, E: b.E, nu: b.nu }; }));
+  var q = 0.662, a = 0.125, d = 0.375;
+  var req = [];
+  pts.forEach(function (pt) {
+    [0, d / 2].forEach(function (x) { req.push({ i: pt.idx, z: pt.z, rs: [Math.abs(x - d / 2), Math.abs(x + d / 2)] }); });
+  });
+  var out = PaveB.responseMulti(md, q, a, req);
+  pts.forEach(function (pt, n) {
+    var Lb = built[pt.idx], vals = [];
+    [0, 1].forEach(function (k) {
+      var R = out[2 * n + k], exx = 0, eyy = 0, ezz = 0, w = 0;
+      R.forEach(function (sg) {
+        exx += (sg.sr - Lb.nu * (sg.st + sg.sz)) / Lb.E; eyy += (sg.st - Lb.nu * (sg.sr + sg.sz)) / Lb.E; ezz += (sg.sz - Lb.nu * (sg.sr + sg.st)) / Lb.E; w += sg.w;
+      });
+      vals.push({ et: Math.min(-exx, -eyy) * 1e6, ez: -ezz * 1e6, w: w, dw: R[0].dw });
+    });
+    pt.et = Math.min(vals[0].et, vals[1].et);      // convention Alizé : négatif = traction
+    pt.ez = Math.max(vals[0].ez, vals[1].ez);
+    if (pt.z < 1e-6) { pt.defl = Math.max(vals[0].w, vals[1].w) * 1e5; pt.Rc = -1 / (2 * vals[0].dw / (d / 2)); }
+  });
+  var surf = pts[0];
+  // admissible values
+  var risk = p.risk, u = normInv(risk / 100), NE = p.NE, theta = p.theta || 15;
+  var bitIdx = -1, hBit = 0;
+  layers.forEach(function (L, k) { if (PAVE_MAT[L.mat].type === "bit") { hBit += L.h; bitIdx = k; } });
+  var checks = [], adm = {};
+  if (bitIdx >= 0) {
+    var Mb = PAVE_MAT[layers[bitIdx].mat], bexp = -1 / Mb.inv_b;
+    var Sh = shFromH(hBit), shcm = Sh * 100, c = 0.02;
+    var delta = Math.sqrt(Mb.SN * Mb.SN + Math.pow(c / bexp, 2) * shcm * shcm);
+    var kr = Math.pow(10, -u * bexp * delta);
+    var under = built.filter(function (b) { return b.layer > bitIdx; })[0];
+    var ks = ksFromE(under.E);
+    var ktheta = Math.sqrt(Mb.E10 / Mb.E15);
+    var etAdm = Mb.eps6 * Math.pow(NE / 1e6, bexp) * ktheta * kr * Mb.kc * ks;
+    adm.et = { mat: layers[bitIdx].mat, value: etAdm, eps6: Mb.eps6, inv_b: Mb.inv_b, b: bexp, E10: Mb.E10, E15: Mb.E15, ktheta: ktheta, hBit: hBit, Sh: Sh, SN: Mb.SN, delta: delta, u: u, kr: kr, kc: Mb.kc, ks: ks, Eunder: under.E };
+    var ptB = pts.filter(function (pt) { return pt.where === "base" && pt.layer === bitIdx; })[0];
+    checks.push({ crit: "et", pt: ptB, calc: Math.abs(ptB.et), adm: etAdm });
+  }
+  var A = p.A || 12000, ezAdm = A * Math.pow(NE, -0.222);
+  adm.ez = { A: A, b: -0.222, value: ezAdm };
+  pts.forEach(function (pt) {
+    if (pt.where !== "top") return;
+    var isGntTop = pt.mat !== "sol" && PAVE_MAT[pt.mat].type === "gnt" && !(pt.sub > 0 && false);
+    if (pt.mat === "sol" || (isGntTop && pt === pts.filter(function (x) { return x.where === "top" && x.layer === pt.layer; })[0])) {
+      checks.push({ crit: "ez", pt: pt, calc: pt.ez, adm: ezAdm });
+    }
+  });
+  checks.forEach(function (ch) { ch.ratio = ch.calc / ch.adm; ch.ok = ch.calc <= ch.adm + 1e-9; });
+  return { built: built, pts: pts, adm: adm, checks: checks, ok: checks.every(function (ch) { return ch.ok; }), defl: surf.defl, Rc: surf.Rc, NE: NE, u: u };
+}
+
+window.SMPave = { MAT: PAVE_MAT, CLASSES: PAVE_CLASSES, paveClass: paveClass, pfClass: pfClass, cumulTraffic: cumulTraffic, design: paveDesign, shFromH: shFromH, ksFromE: ksFromE, normInv: normInv };
+})();

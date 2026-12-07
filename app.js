@@ -400,8 +400,8 @@
   }
   function cm(v) { return fmt(v * 100, 0) + " cm"; }
   function m2(v) { return fmt(v, 2) + " m"; }
-  function rfWrap(svgs, note) {
-    return '<div class="rf-box"><h3>' + esc(t("rf_title")) + "</h3>" + svgs.join("") + (note ? '<p class="small">' + esc(note) + "</p>" : "") + "</div>";
+  function rfWrap(svgs, note, title) {
+    return '<div class="rf-box"><h3>' + esc(title || t("rf_title")) + "</h3>" + svgs.join("") + (note ? '<p class="small">' + esc(note) + "</p>" : "") + "</div>";
   }
   function barLbl(b) { return b.n + " HA" + b.phi; }
 
@@ -1015,18 +1015,23 @@
     note.sections.forEach(function (s) {
       num_++;
       h += '<section class="nc-sec"><h2>' + num_ + ". " + esc(s.h) + "</h2>";
-      if (s.text) h += "<p>" + esc(s.text) + "</p>";
+      if (s.text && !s.table) h += "<p>" + esc(s.text) + "</p>";
       if (s.rows && s.rows.length) {
         h += '<table class="nc-table"><tbody>' + s.rows.map(function (r) {
           if (!r[1]) return "<tr><td>" + esc(r[0]) + '</td><td class="nc-v" colspan="2">' + esc(r[2]) + "</td></tr>";
           return "<tr><td>" + esc(r[0]) + '</td><td class="nc-f">' + esc(r[1]) + '</td><td class="nc-v">' + esc(r[2]) + "</td></tr>";
         }).join("") + "</tbody></table>";
       }
+      if (s.table) {
+        h += '<table class="nc-grid"><thead><tr>' + s.table.head.map(function (x) { return "<th>" + esc(x) + "</th>"; }).join("") + "</tr></thead><tbody>" +
+          s.table.rows.map(function (r) { return "<tr>" + r.map(function (x) { return "<td>" + esc(x) + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table>";
+        if (s.text) h += "<p>" + esc(s.text) + "</p>";
+      }
       if (s.html) h += '<div class="nc-fig">' + s.html + "</div>";
       h += "</section>";
     });
     num_++;
-    h += '<section class="nc-sec"><h2>' + num_ + ". " + esc(nc("s_warn")) + '</h2><p class="nc-warn">' + esc(nc("warn")) + "</p>" +
+    h += '<section class="nc-sec"><h2>' + num_ + ". " + esc(nc("s_warn")) + '</h2><p class="nc-warn">' + esc(note.warn || nc("warn")) + "</p>" +
       '<table class="nc-sign"><tr><th>' + esc(nc("sign_by")) + "</th><th>" + esc(nc("sign_date")) + "</th><th>" + esc(nc("sign_visa")) + "</th></tr>" +
       '<tr><td contenteditable="true"></td><td contenteditable="true"></td><td></td></tr></table></section>';
     h += '<footer class="nc-foot">StructuMate — ' + esc(location.host) + " — " + ref + "</footer></article>";
@@ -1299,6 +1304,118 @@
     return { title: nc("t_spiral"), sections: sections };
   }
 
+
+  // ===== Chaussées : dessin + note =====
+  function fmtSci(v) {
+    if (!(v > 0)) return "0";
+    var e = Math.floor(Math.log10(v)), m = v / Math.pow(10, e);
+    return fmt(m, 2) + " × 10" + String(e).split("").map(function (c) { return "⁰¹²³⁴⁵⁶⁷⁸⁹"[+c] || c; }).join("");
+  }
+  function pvMatLabel(m) { return m === "sol" ? t("pv_soil") : m.toUpperCase(); }
+  var PV_COL = { bbsg: "#3b3f46", gb2: "#5b5f66", gb3: "#6b6f76", eme2: "#4a4e55", gnt1: "#c9b38a", gnt2: "#d4c09a", gnt3: "#dccbab", sol: "#b9925e" };
+  function drawPavement(inp, r) {
+    var W = 640, x0 = 70, w = 380, y = 92, sc = 200 / Math.max(0.3, inp.layers.reduce(function (s, l) { return s + l.h; }, 0)), out = "";
+    // wheels
+    [x0 + w / 2 - 50, x0 + w / 2 + 50].forEach(function (cx) {
+      out += R_(cx - 22, y - 46, 44, 34, "#2d3748", "#1a202c", 1, 6) + P_("M" + (cx - 12) + "," + (y - 8) + " L" + (cx + 12) + "," + (y - 8), "#c0392b", 3);
+    });
+    out += T_(x0 + w + 10, y - 26, t("pv_load13"), "start", "rf-lbl");
+    var yy = y;
+    inp.layers.forEach(function (l, k) {
+      var hh = Math.max(16, l.h * sc), M = window.SMPave.MAT[l.mat], b = r.built.filter(function (x) { return x.layer === k; });
+      out += R_(x0, yy, w, hh, PV_COL[l.mat] || "#ccc", "#2d3748", 1);
+      var light = M.type === "bit";
+      out += '<text x="' + (x0 + 10) + '" y="' + (yy + hh / 2 + 4) + '" class="rf-lbl" fill="' + (light ? "#fff" : "#1c2430") + '" style="fill:' + (light ? "#fff" : "#1c2430") + '">' + esc(l.mat.toUpperCase() + " — " + fmt(l.h * 100, 0) + " cm") + "</text>";
+      out += T_(x0 + w + 10, yy + hh / 2 + 4, "E = " + b.map(function (x) { return fmt(x.E, 0); }).join(" / ") + " MPa", "start", "rf-lbl");
+      yy += hh;
+    });
+    out += R_(x0, yy, w, 46, PV_COL.sol, "#2d3748", 1);
+    out += T_(x0 + 10, yy + 27, t("pv_soil") + " — CBR " + fmt(inp.cbr, 0) + " → E = " + fmt(inp.E, 0) + " MPa (" + window.SMPave.pfClass(inp.E) + ")", "start", "rf-lbl");
+    var used = {};
+    r.checks.forEach(function (ch) {
+      var py = Math.min(y + ch.pt.z * sc, yy), key = Math.round(py), dy = used[key] ? 13 : 0; used[key] = true;
+      out += L_(x0 - 10, py, x0, py, ch.ok ? "#0e9f6e" : "#c0392b", 2);
+      out += T_(x0 - 14, py + 4 + dy, ch.crit === "et" ? "εt" : "εz", "end", "rf-lbl " + (ch.ok ? "rf-green" : "rf-red"));
+    });
+    return rfWrap([rfSvg(W, yy + 70, t("pv_draw_t"), out)], t("pv_draw_note"), t("pv_draw_box"));
+  }
+  function notePavement(inp, r, extraHtml) {
+    var P = window.SMPave, sections = [], E = inp.E, et = r.adm.et;
+    var en = lang === "en";
+    sections.push({ h: en ? "Purpose" : "Objet", text: en ? "This note justifies the design of the pavement structure using the rational method of the LCPC-SETRA 1994 guide (multilayer linear elastic model, as in Alizé-LCPC)." : "La présente note justifie le dimensionnement de la structure de chaussée par la méthode rationnelle du guide LCPC-SETRA 1994 (modèle multicouche élastique linéaire, principe du logiciel Alizé-LCPC)." });
+    sections.push({ h: en ? "Subgrade (platform)" : "Données de base – plateforme", rows: [
+      ["CBR", "", fmt(inp.cbr, 0) + " %"],
+      [en ? "Platform modulus" : "Module de la plateforme", "E = 5 × CBR (" + (en ? "empirical correlation, CEBTP 1984 / LCPC-SETRA 1994" : "corrélation empirique, guide CEBTP 1984 / LCPC-SETRA 1994") + ")", fmt(E, 0) + " MPa"],
+      [en ? "Platform class" : "Classe de plateforme", "PF1 20–50 ; PF2 50–120 ; PF3 120–200 ; PF4 > 200 MPa", P.pfClass(E)]
+    ] });
+    var f = inp.mode === "geo" ? "N = 365 × MJA × [(1 + i)ⁿ − 1] / i" : "N = 365 × MJA × [n + i × n × (n − 1) / 2]";
+    sections.push({ h: en ? "Traffic" : "Données de base – trafic", rows: [
+      [en ? "Heavy traffic (MJA)" : "Trafic poids lourds (MJA)", en ? "per day, per direction" : "PL/jour/sens", fmt(inp.mja, 0) + " PL/j"],
+      [en ? "Growth rate" : "Taux de croissance", inp.mode === "geo" ? (en ? "geometric" : "géométrique") : (en ? "arithmetic" : "arithmétique"), fmt(inp.rate, 2) + " %"],
+      [en ? "Design life" : "Durée de service", "n", fmt(inp.n, 0) + (en ? " years" : " ans")],
+      [en ? "Traffic class" : "Classe de trafic", "LCPC-SETRA 1994", inp.cl.c],
+      [en ? "Cumulated heavy vehicles" : "Trafic cumulé de poids lourds", f + " = 365 × " + fmt(inp.mja, 0) + " × " + fmt(inp.tr.factor, 3), fmtSci(inp.tr.N) + " PL"],
+      ["CAM", en ? "aggressiveness coefficient" : "coefficient d'agressivité moyen", fmt(inp.cam, 2)],
+      [en ? "Equivalent 13 t axles" : "Essieux équivalents de 13 t", "NE = N × CAM", fmtSci(inp.NE)]
+    ] });
+    sections.push({ h: en ? "Code and general assumptions" : "Référentiel et hypothèses générales", rows: [
+      [en ? "Method" : "Méthode", "", en ? "rational design, LCPC-SETRA 1994 guide (Alizé-LCPC principle)" : "dimensionnement rationnel, guide LCPC-SETRA 1994 (principe Alizé-LCPC)"],
+      [en ? "Reference load" : "Charge de référence", en ? "standard dual wheel 13 t axle" : "jumelage standard de l'essieu de 13 t", "q = 0,662 MPa ; a = 0,125 m ; d = 0,375 m"],
+      [en ? "Design risk" : "Risque de calcul", "r ; u = Φ⁻¹(r)", fmt(inp.risk, 0) + " % (u = " + fmt(r.u, 3) + ")"],
+      [en ? "Equivalent temperature" : "Température équivalente", "θeq", "15 °C"],
+      [en ? "Interfaces" : "Interfaces entre couches", "", en ? "bonded" : "collées"]
+    ] });
+    var srows = [];
+    inp.layers.forEach(function (l, k) {
+      var M = P.MAT[l.mat], b = r.built.filter(function (x) { return x.layer === k; });
+      srows.push([(k + 1) + ". " + M.name, (M.type === "gnt" ? "E = min(" + M.K + " × E" + (en ? "below" : "inf") + " ; " + M.Emax + ")" + (b.length > 1 ? " — " + b.length + (en ? " sublayers" : " sous-couches") : "") : "E(15 °C, 10 Hz)") + " ; ν = 0,35",
+        fmt(l.h * 100, 0) + " cm — " + b.map(function (x) { return fmt(x.E, 0); }).join(" / ") + " MPa"]);
+    });
+    srows.push([(inp.layers.length + 1) + ". " + (en ? "Subgrade" : "Sol support"), "ν = 0,35", "∞ — " + fmt(E, 0) + " MPa"]);
+    sections.push({ h: en ? "Studied structure" : "Structure étudiée", rows: srows });
+    var arows = [];
+    if (et) {
+      arows.push(
+        [(en ? "Material" : "Matériau"), "", et.mat.toUpperCase()],
+        ["ε6 (10 °C, 25 Hz)", "", fmt(et.eps6, 0) + " µdéf"],
+        ["−1/b", "", fmt(et.inv_b, 0)],
+        ["E(10 °C) / E(θeq)", "kθ = √(E10 / Eθeq)", fmt(et.E10, 0) + " / " + fmt(et.E15, 0) + " → " + fmt(et.ktheta, 3)],
+        [en ? "Bituminous structural thickness" : "Épaisseur bitumineuse structurelle", "h", fmt(et.hBit, 2) + " m"],
+        [en ? "Std. dev. thickness Sh / fatigue SN" : "Écarts-types Sh / SN", "Sh = f(h)", fmt(et.Sh, 3) + " m / " + fmt(et.SN, 2)],
+        ["kr", "kr = 10^(−u b δ) ; δ = √(SN² + (c/b)² Sh²) ; c = 0,02", fmt(et.kr, 3)],
+        ["kc", en ? "calibration" : "calage", fmt(et.kc, 2)],
+        ["ks", (en ? "underlying layer E = " : "couche sous-jacente E = ") + fmt(et.Eunder, 0) + " MPa", fmt(et.ks, 3)],
+        [en ? "Allowable εt" : "εt admissible", "εt = ε6 (NE/10⁶)^b kθ kr kc ks", fmt(et.value, 1) + " µdéf"]
+      );
+    }
+    arows.push([en ? "Allowable εz (unbound layers and subgrade)" : "εz admissible (GNT et sol)", "εz = A × NE^(−0,222) ; A = " + fmt(r.adm.ez.A, 0), fmt(r.adm.ez.value, 0) + " µdéf"]);
+    sections.push({ h: en ? "Allowable values" : "Valeurs admissibles", rows: arows });
+    sections.push({ h: en ? "Computed strains" : "Calcul des sollicitations", table: {
+      head: ["Position", "Z (m)", "εt (µdéf)", "εz (µdéf)"],
+      rows: r.pts.map(function (p) {
+        return [(p.where === "top" ? (en ? "Top of " : "Sommet ") : (en ? "Base of " : "Base ")) + pvMatLabel(p.mat) + (p.sub !== undefined && r.built.filter(function (b) { return b.layer === p.layer; }).length > 1 ? " (" + (p.sub + 1) + ")" : ""),
+          fmt(p.z, 3), fmt(p.et, 1), fmt(p.ez, 1)];
+      })
+    }, text: (en ? "Computed deflection: " : "Déflexion calculée : ") + fmt(r.defl, 1) + (en ? " hundredths of mm. Radius of curvature (centre of dual wheels): " : " centièmes de mm. Rayon de courbure (centre du jumelage) : ") + fmt(r.Rc, 0) + " m. " + (en ? "Convention: negative values = tension; absolute values are compared with allowable values." : "Convention : valeurs négatives = traction ; on compare les valeurs absolues aux valeurs admissibles.") });
+    sections.push({ h: en ? "Verification" : "Vérification", table: {
+      head: [en ? "Criterion" : "Critère", "Position", en ? "Computed" : "Calculé", en ? "Allowable" : "Admissible", en ? "Ratio" : "Rapport", "Conclusion"],
+      rows: r.checks.map(function (c) {
+        return [c.crit === "et" ? "εt" : "εz", (c.crit === "et" ? (en ? "Base of " : "Base ") : (en ? "Top of " : "Sommet ")) + pvMatLabel(c.pt.mat) + " (z = " + fmt(c.pt.z, 3) + " m)",
+          fmt(c.calc, 1) + " µdéf", fmt(c.adm, 1) + " µdéf", fmt(c.ratio * 100, 0) + " %", c.ok ? (en ? "Satisfied" : "Vérifié") : (en ? "Not satisfied" : "Non vérifié")];
+      })
+    } });
+    var gov = r.checks.slice().sort(function (a, b) { return b.ratio - a.ratio; })[0];
+    var structTxt = inp.layers.map(function (l) { return l.mat.toUpperCase() + " " + fmt(l.h * 100, 0) + " cm"; }).join(" / ") + (en ? " on a " : " sur plateforme de ") + fmt(E, 0) + " MPa";
+    sections.push({ h: "Conclusion", text: r.ok
+      ? (en ? "The structure " + structTxt + " satisfies all criteria (fatigue εt and vertical strain εz). The governing criterion is " + (gov.crit === "et" ? "εt" : "εz") + " (" + fmt(gov.ratio * 100, 0) + " %, margin of " + fmt((1 - gov.ratio) * 100, 0) + " %)."
+            : "La structure " + structTxt + " vérifie l'ensemble des critères (fatigue εt et déformation verticale εz). Le critère qui gouverne est " + (gov.crit === "et" ? "εt" : "εz") + " (" + fmt(gov.ratio * 100, 0) + " %, marge de " + fmt((1 - gov.ratio) * 100, 0) + " %).")
+      : (en ? "The structure " + structTxt + " does not satisfy all criteria: the layer thicknesses or materials must be increased." : "La structure " + structTxt + " ne vérifie pas l'ensemble des critères : il faut augmenter les épaisseurs ou améliorer les matériaux.") });
+    sections.push({ h: nc("s_draw"), html: extraHtml });
+    return { title: en ? "Pavement design (LCPC-SETRA 1994)" : "Dimensionnement de la chaussée (LCPC-SETRA 1994)", sections: sections,
+      warn: en ? "Design carried out in accordance with the LCPC-SETRA 1994 guide (rational method, multilayer linear elastic model, Alizé-LCPC material library), based on the input data stated in this note. Subgrade properties are those of the project geotechnical report. Note generated by StructuMate, civil engineering platform."
+               : "Dimensionnement établi conformément au guide LCPC-SETRA 1994 (méthode rationnelle, modèle multicouche élastique linéaire, bibliothèque de matériaux Alizé-LCPC), à partir des données d'entrée indiquées dans la présente note. Les caractéristiques de la plateforme sont celles du rapport géotechnique du projet. Note générée par StructuMate, plateforme d'ingénierie civile." };
+  }
+
   function viewCalc(el) {
     var dosages = [150, 250, 300, 350, 400];
     el.innerHTML =
@@ -1452,6 +1569,30 @@
         "</div>" +
         '<p class="small">' + esc(t("pi_hint")) + "</p>" +
         '<button class="btn-primary" id="piGo" type="button">' + esc(t("compute")) + '</button><div class="result" id="piRes"></div></div>' +
+
+      // Chaussée
+      '<div class="card"><h2>🛣️ ' + esc(t("c_pv_t")) + "</h2><p>" + esc(t("c_pv_d")) + "</p>" +
+        "<h4>" + esc(t("pv_traffic")) + "</h4>" +
+        '<div class="form-row">' +
+          field("pvMja", "pv_mja", "94") + field("pvN", "pv_years", "20") + field("pvI", "pv_rate", "2.5") +
+          '<label for="pvMode">' + esc(t("pv_mode")) + '<select id="pvMode"><option value="arith">' + esc(t("pv_arith")) + '</option><option value="geo">' + esc(t("pv_geo")) + "</option></select></label>" +
+        "</div>" +
+        '<div class="form-row">' +
+          field("pvCam", "pv_cam", "0.8") + field("pvRisk", "pv_risk", "25") +
+          '<label for="pvA">' + esc(t("pv_A")) + '<select id="pvA"><option value="12000">A = 12 000 (' + esc(t("pv_strong")) + ')</option><option value="16000">A = 16 000 (' + esc(t("pv_weak")) + ")</option></select></label>" +
+        "</div>" +
+        "<h4>" + esc(t("pv_platform")) + "</h4>" +
+        '<div class="form-row">' + field("pvCbr", "pv_cbr", "20") + field("pvE", "pv_E", "100") + "</div>" +
+        "<h4>" + esc(t("pv_structure")) + "</h4>" +
+        [["bbsg", "0.08"], ["gb3", "0.12"], ["gnt3", "0.20"], ["", "0.15"]].map(function (d, k) {
+          var opts = '<option value="">—</option>' + Object.keys(window.SMPave.MAT).map(function (m) {
+            return '<option value="' + m + '"' + (m === d[0] ? " selected" : "") + ">" + esc(window.SMPave.MAT[m].name) + "</option>";
+          }).join("");
+          return '<div class="form-row"><label for="pvM' + k + '">' + esc(t("pv_layer")) + " " + (k + 1) + '<select id="pvM' + k + '">' + opts + "</select></label>" +
+            field("pvH" + k, "pv_h", d[1]) + "</div>";
+        }).join("") +
+        '<p class="small">' + esc(t("pv_hint")) + "</p>" +
+        '<button class="btn-primary" id="pvGo" type="button">' + esc(t("compute")) + '</button><div class="result" id="pvRes"></div></div>' +
 
       // Enduit
       '<div class="card"><h2>🧽 ' + esc(t("c_pl_t")) + "</h2><p>" + esc(t("c_pl_d")) + "</p>" +
@@ -1960,6 +2101,56 @@
       var pdr = drawPile({ D: num("piD"), L: num("piL"), bars: r.bars, cage: cage, n: r.n });
       html += pdr + noteButton(notePiles({ N: num("piN"), D: num("piD"), L: num("piL"), qp: num("piQp"), qs: num("piQs"), Fp: num("piFp"), Fs: num("piFs"), fc: num("piFc") }, r, cage, pdr));
       showResult("piRes", html);
+    };
+
+    // ----- Chaussée -----
+    var pvUserRisk = false;
+    function pvAuto() {
+      var cl = window.SMPave.paveClass(num("pvMja"));
+      if (!pvUserRisk && cl) document.getElementById("pvRisk").value = String(cl.risk);
+      document.getElementById("pvA").value = (cl && (cl.c === "T4" || cl.c === "T5")) ? "16000" : "12000";
+    }
+    document.getElementById("pvMja").addEventListener("input", pvAuto);
+    document.getElementById("pvRisk").addEventListener("input", function () { pvUserRisk = true; });
+    document.getElementById("pvCbr").addEventListener("input", function () {
+      var c = num("pvCbr"); if (c > 0) document.getElementById("pvE").value = String(Math.round(5 * c));
+    });
+    document.getElementById("pvGo").onclick = function () {
+      var P = window.SMPave, mja = num("pvMja"), n = num("pvN"), rate = num("pvI"), cam = num("pvCam"), risk = num("pvRisk"), E = num("pvE");
+      var layers = [0, 1, 2, 3].map(function (k) {
+        var m = document.getElementById("pvM" + k).value, h = num("pvH" + k);
+        return m ? { mat: m, h: h } : null;
+      }).filter(Boolean);
+      if (!(mja > 0) || !(n > 0) || !(rate >= 0) || !(cam > 0) || !(risk > 0 && risk < 50) || !(E > 0) || !layers.length || layers.some(function (l) { return !(l.h > 0 && l.h <= 1); })) return toast(t("invalid"));
+      var btn = document.getElementById("pvGo"); btn.disabled = true;
+      document.getElementById("pvRes").innerHTML = '<p class="small">⏳ ' + esc(t("pv_computing")) + "</p>"; document.getElementById("pvRes").classList.add("show");
+      setTimeout(function () {
+        try {
+          var tr = P.cumulTraffic(mja, n, rate, document.getElementById("pvMode").value), cl = P.paveClass(mja), NE = tr.N * cam;
+          var r = P.design({ layers: layers, soilE: E, NE: NE, risk: risk, A: Number(document.getElementById("pvA").value) });
+          if (!r) { toast(t("invalid")); return; }
+          var inp = { mja: mja, n: n, rate: rate, mode: document.getElementById("pvMode").value, cam: cam, risk: risk, cbr: num("pvCbr"), E: E, A: Number(document.getElementById("pvA").value), layers: layers, tr: tr, cl: cl, NE: NE };
+          var rows = [
+            [t("pv_class"), cl.c + " (" + fmt(mja, 0) + " PL/j)"],
+            [t("pv_Ncum"), fmtSci(tr.N) + " PL"],
+            [t("pv_NE"), fmtSci(NE) + " (CAM = " + fmt(cam, 2) + ")"],
+            [t("pv_pf"), fmt(E, 0) + " MPa (" + P.pfClass(E) + ")"]
+          ];
+          if (r.adm.et) rows.push([t("pv_et_adm") + " (" + r.adm.et.mat.toUpperCase() + ")", fmt(r.adm.et.value, 1) + " µdéf"]);
+          rows.push([t("pv_ez_adm"), fmt(r.adm.ez.value, 0) + " µdéf"]);
+          r.checks.forEach(function (ch) {
+            rows.push([(ch.crit === "et" ? "εt " + t("pv_at_base") + " " : "εz " + t("pv_at_top") + " ") + pvMatLabel(ch.pt.mat),
+              fmt(ch.calc, 1) + " / " + fmt(ch.adm, 1) + " µdéf (" + fmt(ch.ratio * 100, 0) + " %) " + (ch.ok ? "✅" : "❌")]);
+          });
+          rows.push([t("pv_defl"), fmt(r.defl, 1) + " /100 mm"]);
+          rows.push([t("pv_verdict"), r.ok ? t("pv_ok") + " ✅" : t("pv_nok") + " ❌"]);
+          var drw = drawPavement(inp, r);
+          var html = resultTable(rows) + (r.ok ? "" : '<p class="small">⚠️ ' + esc(t("pv_nok_help")) + "</p>") + drw;
+          html += noteButton(notePavement(inp, r, drw));
+          showResult("pvRes", html);
+        } catch (e) { console.error(e); toast(t("invalid")); }
+        finally { btn.disabled = false; }
+      }, 30);
     };
 
     document.getElementById("plGo").onclick = function () {
