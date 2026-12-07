@@ -1004,3 +1004,410 @@ function paveDesign(p) {
 
 window.SMPave = { MAT: PAVE_MAT, CLASSES: PAVE_CLASSES, paveClass: paveClass, pfClass: pfClass, cumulTraffic: cumulTraffic, design: paveDesign, shFromH: shFromH, ksFromE: ksFromE, normInv: normInv };
 })();
+
+// ===== Dalots cadres : portique plan (MEF, radier sur ressorts), Fascicule 61 titre II, BAEL 91 =====
+(function () {
+// 2D frame FEM for closed multi-cell box culverts (units: t, m) — radier on Winkler springs
+function Frame() { this.nodes = []; this.els = []; }
+Frame.prototype.node = function (x, y) { this.nodes.push({ x: x, y: y }); return this.nodes.length - 1; };
+Frame.prototype.el = function (i, j, E, A, I, tag) { this.els.push({ i: i, j: j, E: E, A: A, I: I, tag: tag, kw: 0 }); return this.els.length - 1; };
+function elGeom(F, e) { var a = F.nodes[e.i], b = F.nodes[e.j], dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy); return { L: L, c: dx / L, s: dy / L }; }
+function kLocal(e, L) {
+  var EA = e.E * e.A / L, EI = e.E * e.I, k = [];
+  for (var r = 0; r < 6; r++) k.push([0, 0, 0, 0, 0, 0]);
+  k[0][0] = EA; k[0][3] = -EA; k[3][0] = -EA; k[3][3] = EA;
+  var a = 12 * EI / (L * L * L), b = 6 * EI / (L * L), c = 4 * EI / L, d = 2 * EI / L;
+  k[1][1] = a; k[1][2] = b; k[1][4] = -a; k[1][5] = b;
+  k[2][1] = b; k[2][2] = c; k[2][4] = -b; k[2][5] = d;
+  k[4][1] = -a; k[4][2] = -b; k[4][4] = a; k[4][5] = -b;
+  k[5][1] = b; k[5][2] = d; k[5][4] = -b; k[5][5] = c;
+  if (e.kw) { // consistent Winkler foundation (transverse)
+    var f = e.kw * L / 420, W = [[156, 22 * L, 54, -13 * L], [22 * L, 4 * L * L, 13 * L, -3 * L * L], [54, 13 * L, 156, -22 * L], [-13 * L, -3 * L * L, -22 * L, 4 * L * L]], id = [1, 2, 4, 5];
+    for (var p = 0; p < 4; p++) for (var q = 0; q < 4; q++) k[id[p]][id[q]] += f * W[p][q];
+  }
+  return k;
+}
+function T(c, s) { return [[c, s, 0, 0, 0, 0], [-s, c, 0, 0, 0, 0], [0, 0, 1, 0, 0, 0], [0, 0, 0, c, s, 0], [0, 0, 0, -s, c, 0], [0, 0, 0, 0, 0, 1]]; }
+function mul(A, B) { var n = A.length, m = B[0].length, k = B.length, C = []; for (var i = 0; i < n; i++) { C.push(new Array(m).fill(0)); for (var p = 0; p < k; p++) { var a = A[i][p]; if (!a) continue; for (var j = 0; j < m; j++) C[i][j] += a * B[p][j]; } } return C; }
+function tr(A) { return A[0].map(function (_, j) { return A.map(function (r) { return r[j]; }); }); }
+Frame.prototype.assemble = function (fixed) {
+  var F = this, N = 3 * F.nodes.length, K = []; for (var i = 0; i < N; i++) K.push(new Float64Array(N));
+  F.els.forEach(function (e) {
+    var g = elGeom(F, e); e.g = g; e.kl = kLocal(e, g.L); e.T = T(g.c, g.s);
+    var kg = mul(tr(e.T), mul(e.kl, e.T)), dofs = [3 * e.i, 3 * e.i + 1, 3 * e.i + 2, 3 * e.j, 3 * e.j + 1, 3 * e.j + 2]; e.dofs = dofs;
+    for (var p = 0; p < 6; p++) for (var q = 0; q < 6; q++) K[dofs[p]][dofs[q]] += kg[p][q];
+  });
+  fixed.forEach(function (d) { for (var j = 0; j < N; j++) { K[d][j] = 0; K[j][d] = 0; } K[d][d] = 1; });
+  this.fixed = fixed; this.N = N;
+  // LU factorisation (no pivoting needed: SPD after constraints)
+  for (var k = 0; k < N; k++) { var piv = K[k][k], rk = K[k]; for (var r = k + 1; r < N; r++) { var f = K[r][k] / piv; if (f === 0) continue; K[r][k] = f; var rr = K[r]; for (var c = k + 1; c < N; c++) rr[c] -= f * rk[c]; } }
+  this.LU = K;
+};
+Frame.prototype.solve = function (Fv) {
+  var N = this.N, LU = this.LU, x = Float64Array.from(Fv);
+  this.fixed.forEach(function (d) { x[d] = 0; });
+  for (var i = 0; i < N; i++) { var s = x[i], r = LU[i]; for (var j = 0; j < i; j++) s -= r[j] * x[j]; x[i] = s; }
+  for (i = N - 1; i >= 0; i--) { s = x[i]; r = LU[i]; for (j = i + 1; j < N; j++) s -= r[j] * x[j]; x[i] = s / r[i]; }
+  return x;
+};
+// element loads (local): qy0,qy1 transverse linear (local y), qx uniform axial. Returns local fixed-end forces vector (to be ADDED to nodal loads as equivalent)
+function eqLocal(L, qx, qa, qb) {
+  // linear transverse load from qa (at i) to qb (at j)
+  var Fi = L * (7 * qa + 3 * qb) / 20, Fj = L * (3 * qa + 7 * qb) / 20, Mi = L * L * (3 * qa + 2 * qb) / 60, Mj = -L * L * (2 * qa + 3 * qb) / 60;
+  return [qx * L / 2, Fi, Mi, qx * L / 2, Fj, Mj];
+}
+Frame.prototype.loadVector = function (elLoads, nodal) {
+  var F = this, v = new Float64Array(F.N);
+  (elLoads || []).forEach(function (ld) {
+    var e = F.els[ld.e], f = eqLocal(e.g.L, ld.qx || 0, ld.qa || 0, ld.qb || 0), fg = mul(tr(e.T), f.map(function (x) { return [x]; }));
+    for (var p = 0; p < 6; p++) v[e.dofs[p]] += fg[p][0];
+  });
+  (nodal || []).forEach(function (n) { v[3 * n.n] += n.fx || 0; v[3 * n.n + 1] += n.fy || 0; v[3 * n.n + 2] += n.m || 0; });
+  return v;
+};
+// end forces (local) for each element: [N_i, V_i, M_i, N_j, V_j, M_j] (element-on-node convention) minus equivalent loads
+Frame.prototype.endForces = function (u, elLoads) {
+  var F = this, eq = {};
+  (elLoads || []).forEach(function (ld) { var e = F.els[ld.e], f = eqLocal(e.g.L, ld.qx || 0, ld.qa || 0, ld.qb || 0); eq[ld.e] = eq[ld.e] ? eq[ld.e].map(function (x, k) { return x + f[k]; }) : f; });
+  return F.els.map(function (e, k) {
+    var c = e.g.c, s = e.g.s, d = e.dofs;
+    var ul = [c * u[d[0]] + s * u[d[1]], -s * u[d[0]] + c * u[d[1]], u[d[2]], c * u[d[3]] + s * u[d[4]], -s * u[d[3]] + c * u[d[4]], u[d[5]]];
+    var kl = e.kl, fl = [0, 0, 0, 0, 0, 0];
+    for (var p0 = 0; p0 < 6; p0++) { var kr = kl[p0], sum = 0; for (var q0 = 0; q0 < 6; q0++) sum += kr[q0] * ul[q0]; fl[p0] = sum; }
+    if (eq[k]) fl = fl.map(function (x, p) { return x - eq[k][p]; });
+    // section forces with beam sign convention: N (tension +), V, M (sagging +, y local up)
+    return { Ni: -fl[0], Vi: fl[1], Mi: -fl[2], Nj: fl[3], Vj: -fl[4], Mj: fl[5] };
+  });
+};
+
+
+// Dalot cadre multi-cellules : portique plan fermé, bande de 1 m (unités t, m)
+function dalotAnalysis(p) {
+  // p: ncell, ouv, hlib, ed (dalle), er (radier), ep (pieds-droits ext), eref (refend), fc (MPa), gamma_b (t/m3), rosol, Ka, K0, qsurch (t/m2), kv (t/m3),
+  //    hremb (m de remblai sur dalle), rorem (t/m3), lroul, lcorps, systems {A,Bc,Bt,Br,Mc120}
+  var nc = p.ncell, L = p.ouv + (p.nc > 1 ? p.eref : p.ep);
+  // entraxes : rive -> refend
+  var xs = [0];
+  for (var c = 0; c < nc; c++) {
+    var left = c === 0 ? p.ep : p.eref, right = c === nc - 1 ? p.ep : p.eref;
+    xs.push(xs[c] + left / 2 + p.ouv + right / 2);
+  }
+  var H = p.hlib + p.ed / 2 + p.er / 2, Lspan = xs.map(function (x, i) { return i ? x - xs[i - 1] : 0; }).slice(1);
+  var E = 11000 * Math.pow(p.fc, 1 / 3) / 9.81e-3; // t/m2
+  var F = new Frame(), nH = 20, nV = 20, nS = Math.max(20, Math.round(Math.max.apply(null, Lspan) / 0.1));
+  function line(x0, y0, x1, y1, n, sec, tag, prevStart, prevEnd) {
+    var ids = [prevStart !== undefined ? prevStart : F.node(x0, y0)];
+    for (var k = 1; k < n; k++) ids.push(F.node(x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n));
+    ids.push(prevEnd !== undefined ? prevEnd : F.node(x1, y1));
+    var els = [];
+    for (k = 0; k < n; k++) els.push(F.el(ids[k], ids[k + 1], E, sec, sec * sec * sec / 12, tag));
+    return { ids: ids, els: els };
+  }
+  var bot = xs.map(function (x) { return F.node(x, 0); }), top = xs.map(function (x) { return F.node(x, H); });
+  var rad = [], dal = [], walls = [];
+  for (c = 0; c < nc; c++) {
+    rad.push(line(xs[c], 0, xs[c + 1], 0, nH, p.er, "rad" + c, bot[c], bot[c + 1]));
+    dal.push(line(xs[c], H, xs[c + 1], H, nS, p.ed, "dal" + c, top[c], top[c + 1]));
+  }
+  for (c = 0; c <= nc; c++) walls.push(line(xs[c], 0, xs[c], H, nV, (c === 0 || c === nc) ? p.ep : p.eref, "wall" + c, bot[c], top[c]));
+  rad.forEach(function (r) { r.els.forEach(function (k) { F.els[k].kw = p.kv * 1.0; }); });
+  F.assemble([3 * bot[0]]); // blocage horizontal d'un noeud du radier
+  // ---- fixed load cases ----
+  function solveCase(elLoads, nodal) { var u = F.solve(F.loadVector(elLoads, nodal)); return { u: u, ef: F.endForces(u, elLoads) }; }
+  var gl = [];
+  F.els.forEach(function (e, k) {
+    var w = p.gamma_b * e.A; // t/m
+    var g = e.g;  // gravity (0,-w) in local: qx = -w*s, qy = -w*c
+    gl.push({ e: k, qx: -w * g.s, qa: -w * g.c, qb: -w * g.c });
+  });
+  var qtop = (p.hremb || 0) * (p.rorem || 2.0) + (p.qrev || 0);
+  if (qtop > 0) dal.forEach(function (d) { d.els.forEach(function (k) { gl.push({ e: k, qa: -qtop, qb: -qtop }); }); });
+  var G = solveCase(gl);
+  // earth pressure unit K=1 on outer walls: p(z) = rosol * z, z from ground surface (top of fill or top of slab)
+  var z0 = (p.hremb || 0) + p.ed / 2, el2 = [], el3 = [];
+  [0, nc].forEach(function (c) {
+    var sgn = c === 0 ? 1 : -1; // pressure acts toward inside (+x on left wall, -x on right wall)
+    walls[c].els.forEach(function (k) {
+      var e = F.els[k], ya = F.nodes[e.i].y, yb = F.nodes[e.j].y;
+      var pa = p.rosol * (z0 + H - ya), pb = p.rosol * (z0 + H - yb);
+      // global fx = sgn*p ; local y = (-s, c) -> for vertical bar (s=1,c=0) local y = -x => qy = -sgn*p
+      el2.push({ e: k, qa: -sgn * pa, qb: -sgn * pb });
+      el3.push({ e: k, qa: -sgn * 1, qb: -sgn * 1 });
+    });
+  });
+  var P = solveCase(el2), S3 = solveCase(el3);
+  // ---- influence of a unit downward nodal load on deck nodes ----
+  var deck = []; // ordered deck nodes with abscissa along the deck
+  dal.forEach(function (d, c) { d.ids.forEach(function (id, k) { if (c > 0 && k === 0) return; deck.push({ id: id, x: F.nodes[id].x }); }); });
+  var infl = deck.map(function (dn) { return solveCase([], [{ n: dn.id, fy: -1 }]).ef; });
+  return { F: F, xs: xs, H: H, Lspan: Lspan, E: E, rad: rad, dal: dal, walls: walls, G: G, P: P, S3: S3, deck: deck, infl: infl, nc: nc };
+}
+// response extraction: for each element end -> {M_inner, V, N_comp}
+function innerSign(tag) { if (tag.indexOf("dal") === 0) return 1; if (tag.indexOf("rad") === 0) return -1; if (tag === "wall0") return 1; return -1; }
+
+
+// Fascicule 61 titre II traffic on the deck + ELS/ELU envelopes (units t, m)
+function f61Coefs(p, Lcalc) {
+  var lr = p.lroul, nv = Math.max(1, Math.floor(lr / 3));
+  var cls = lr >= 7 ? 1 : (lr > 5.5 ? 2 : 3);
+  var v = lr / nv, v0 = cls === 1 ? 3.5 : (cls === 2 ? 3.0 : 2.75);
+  var a1 = cls === 1 ? 1.0 : (cls === 2 ? (nv === 1 ? 1.0 : 0.9) : (nv === 1 ? 0.9 : 0.8));
+  var nf = Math.min(nv, 2);
+  var bc = cls === 1 ? (nf === 1 ? 1.2 : 1.1) : (cls === 2 ? 1.0 : (nf === 1 ? 1.0 : 0.8));
+  var bt = cls === 1 ? 1.0 : 0.9;
+  var hd = (p.hremb || 0) + p.ed / 2;                     // diffusion à 45° : remblai + demi-dalle
+  var bpl = 2.4 * (Lcalc / 4) * (1 - 0.25);               // effet de plaque b = 2,4 x (1 - x/L) à x = L/4
+  var wbc = 0.25 + 2 * hd + bpl, wbt = 0.60 + 2 * hd + bpl, wbr = 0.60 + 2 * hd + bpl, wmc = 1.00 + 2 * hd + bpl;
+  var kx = { A: a1 * (v0 / v), Bc: bc * nf * 0.5 / wbc, Bt: bt * 0.5 / wbt * (nf === 2 ? 1.25 : 1), Br: 1 / wbr, Mc: 1 / wmc };
+  var Gt = p.gamma_b * p.ed * Lcalc * p.lcorps + (p.hremb || 0) * (p.rorem || 2) * Lcalc * p.lcorps;
+  var S = { Bc: nf * 24 * bc, Bt: nf * 32 * bt, Br: 10, Mc: 110 * Math.min(1, Lcalc / 6.10) };
+  var dyn0 = 0.4 / (1 + 0.2 * Lcalc), d = {};
+  Object.keys(S).forEach(function (k) { d[k] = 1 + dyn0 + 0.6 / (1 + 4 * Gt / S[k]); });
+  return { cls: cls, nv: nv, nf: nf, v: v, v0: v0, a1: a1, a2: v0 / v, bc: bc, bt: bt, hd: hd, bpl: bpl, w: { Bc: wbc, Bt: wbt, Br: wbr, Mc: wmc }, kx: kx, G: Gt, S: S, delta: d, dyn0: dyn0,
+    limp: 0.25 + 2 * hd, limb: 0.30 + 2 * hd, lmc: 6.10 / 12 };
+}
+function convoys(c) {
+  var mc = []; for (var i = 0; i < 12; i++) mc.push({ x: 0.2542 + i * 6.10 / 12, P: 110 / 2 / 12 * 0 + 4.5833, l: c.lmc });
+  return {
+    Bc1: { axles: [{ x: 2.25, P: 6, l: c.limp }, { x: 6.75, P: 12, l: c.limp }, { x: 8.25, P: 12, l: c.limp }], len: 10.5, max: 2, k: c.kx.Bc * c.delta.Bc, sys: "Bc" },
+    Bc2: { axles: [{ x: 2.25, P: 12, l: c.limp }, { x: 3.75, P: 12, l: c.limp }, { x: 8.25, P: 6, l: c.limp }], len: 10.5, max: 2, k: c.kx.Bc * c.delta.Bc, sys: "Bc" },
+    Bt: { axles: [{ x: 1.825, P: 16, l: c.limp }, { x: 3.175, P: 16, l: c.limp }], len: 5, max: 1, k: c.kx.Bt * c.delta.Bt, sys: "Bt" },
+    Br: { axles: [{ x: 1.5, P: 10, l: c.limb }], len: 3, max: 1, k: c.kx.Br * c.delta.Br, sys: "Br" },
+    Mc: { axles: mc, len: 6.10, max: 1, k: c.kx.Mc * c.delta.Mc, sys: "Mc" }
+  };
+}
+// nodal weights of a uniform patch [a,b] of total load P on deck nodes (hat functions)
+function patchWeights(deckX, a, b, P, out) {
+  var L0 = deckX[0], L1 = deckX[deckX.length - 1];
+  var aa = Math.max(a, L0), bb = Math.min(b, L1); if (bb <= aa) return;
+  var q = P / (b - a), n = Math.max(2, Math.ceil((bb - aa) / 0.02)), dx = (bb - aa) / n;
+  for (var k = 0; k < n; k++) {
+    var x = aa + (k + 0.5) * dx, f = q * dx;
+    var j = 1; while (j < deckX.length - 1 && deckX[j] < x) j++;
+    var x0 = deckX[j - 1], x1 = deckX[j], t = (x - x0) / (x1 - x0);
+    out[j - 1] = (out[j - 1] || 0) + f * (1 - t); out[j] = (out[j] || 0) + f * t;
+  }
+}
+// R: analysis result; resp(ef) -> Float64Array of responses
+function trafficEnvelope(R, p, coefs, respOf) {
+  var deckX = R.deck.map(function (d) { return d.x; }), Ld = deckX[deckX.length - 1];
+  var IR = R.infl.map(respOf), nR = IR[0].length;
+  var out = {};
+  // A(l)
+  var Amax = new Float64Array(nR), Amin = new Float64Array(nR);
+  for (var r = 0; r < nR; r++) {
+    var ap = 0, an = 0, lp = 0, ln = 0;
+    for (var j = 0; j < deckX.length - 1; j++) {
+      var y0 = IR[j][r], y1 = IR[j + 1][r], dx = deckX[j + 1] - deckX[j];
+      if (y0 >= 0 && y1 >= 0) { ap += (y0 + y1) / 2 * dx; lp += dx; }
+      else if (y0 <= 0 && y1 <= 0) { an += (y0 + y1) / 2 * dx; ln += dx; }
+      else { var t = y0 / (y0 - y1), xa = t * dx; if (y0 > 0) { ap += y0 * xa / 2; lp += xa; an += y1 * (dx - xa) / 2; ln += dx - xa; } else { an += y0 * xa / 2; ln += xa; ap += y1 * (dx - xa) / 2; lp += dx - xa; } }
+    }
+    var Al = function (l) { return l > 0 ? 0.23 + 36 / (l + 12) : 0; };
+    Amax[r] = Al(lp) * coefs.kx.A * ap; Amin[r] = Al(ln) * coefs.kx.A * an;
+  }
+  out.A = { max: Amax, min: Amin };
+  var C = convoys(coefs);
+  // cumulative integrals of influence lines at deck nodes : CI[j][r] = ∫_0^{x_j} I_r(x) dx
+  var nD = deckX.length, CI = [new Float64Array(nR)];
+  for (var j2 = 1; j2 < nD; j2++) {
+    var prev = CI[j2 - 1], cur = new Float64Array(nR), dxx = deckX[j2] - deckX[j2 - 1], Ia = IR[j2 - 1], Ib = IR[j2];
+    for (var r2 = 0; r2 < nR; r2++) cur[r2] = prev[r2] + (Ia[r2] + Ib[r2]) / 2 * dxx;
+    CI.push(cur);
+  }
+  function addIntegral(acc, x, sign) {   // acc += sign * ∫_0^x I(x) dx (x clamped to the deck)
+    if (x <= deckX[0]) return; if (x >= Ld) { var CL = CI[nD - 1]; for (var r3 = 0; r3 < nR; r3++) acc[r3] += sign * CL[r3]; return; }
+    var lo = 0, hi = nD - 1; while (hi - lo > 1) { var mid = (lo + hi) >> 1; if (deckX[mid] <= x) lo = mid; else hi = mid; }
+    var dx0 = deckX[hi] - deckX[lo], t = (x - deckX[lo]) / dx0, Cj = CI[lo], Ia = IR[lo], Ib = IR[hi];
+    var a1 = t * dx0, a2 = t * t * dx0 / 2;
+    for (var r4 = 0; r4 < nR; r4++) acc[r4] += sign * (Cj[r4] + Ia[r4] * a1 + (Ib[r4] - Ia[r4]) * a2);
+  }
+  Object.keys(C).forEach(function (name) {
+    var cv = C[name], mx = new Float64Array(nR).fill(0), mn = new Float64Array(nR).fill(0), acc = new Float64Array(nR);
+    for (var ntr = 1; ntr <= cv.max; ntr++) {
+      var total = cv.len * ntr;
+      for (var s = -total; s <= Ld + 1e-9; s += (p.step || 0.05)) {
+        acc.fill(0); var any = false;
+        for (var tk = 0; tk < ntr; tk++) cv.axles.forEach(function (ax) {
+          var xc = s + tk * cv.len + ax.x, a = xc - ax.l / 2, b = xc + ax.l / 2;
+          if (b <= 0 || a >= Ld) return; any = true;
+          var q = ax.P * cv.k / ax.l;
+          addIntegral(acc, b, q); addIntegral(acc, a, -q);
+        });
+        if (!any) continue;
+        for (var rr = 0; rr < nR; rr++) { var v = acc[rr]; if (v > mx[rr]) mx[rr] = v; if (v < mn[rr]) mn[rr] = v; }
+      }
+    }
+    out[name] = { max: mx, min: mn, sys: cv.sys };
+  });
+  return out;
+}
+function envelopes(R, p, coefs, respOf) {
+  var G = respOf(R.G.ef), P1 = respOf(R.P.ef), S3 = respOf(R.S3.ef), n = G.length;
+  var T = trafficEnvelope(R, p, coefs, respOf);
+  var sysF = { ELS: { A: 1.2, Bc1: 1.2, Bc2: 1.2, Bt: 1.2, Br: 1.2, Mc: 1.0 }, ELU: { A: 1.605, Bc1: 1.605, Bc2: 1.605, Bt: 1.605, Br: 1.605, Mc: 1.35 } };
+  var use = p.systems || { A: 1, Bc1: 1, Bc2: 1, Bt: 1, Br: 1, Mc: 1 };
+  function env(st) {
+    var mx = new Float64Array(n), mn = new Float64Array(n), gov = new Array(n), govm = new Array(n);
+    var gm = st === "ELU" ? 1.35 : 1.0, qs = p.qsurch * p.K0 * (st === "ELU" ? 1.605 : 1.2);
+    for (var r = 0; r < n; r++) {
+      var Gmax = Math.max(G[r], gm * G[r]), Gmin = Math.min(G[r], gm * G[r]);
+      var pk = [p.Ka * P1[r], p.K0 * P1[r]], Pmx = Math.max(pk[0], pk[1]), Pmn = Math.min(pk[0], pk[1]);
+      Pmx = Math.max(Pmx, gm * Pmx); Pmn = Math.min(Pmn, gm * Pmn);
+      var s3 = qs * S3[r];
+      var tmx = 0, tmn = 0, g1 = "-", g2 = "-";
+      Object.keys(T).forEach(function (k) {
+        if (!use[k]) return;
+        var f = sysF[st][k], a = f * T[k].max[r], b = f * T[k].min[r];
+        if (a > tmx) { tmx = a; g1 = k; } if (b < tmn) { tmn = b; g2 = k; }
+      });
+      mx[r] = Gmax + Pmx + Math.max(0, s3) + tmx; mn[r] = Gmin + Pmn + Math.min(0, s3) + tmn; gov[r] = g1; govm[r] = g2;
+    }
+    return { max: mx, min: mn, govMax: gov, govMin: govm };
+  }
+  return { ELS: env("ELS"), ELU: env("ELU"), T: T, G: G, P: P1, S3: S3 };
+}
+
+
+// BAEL 91 mod. 99 – flexion simple, section 1 m, ELS (fissuration) + ELU + non-fragilité (unités kN, m)
+var DAL_BARS = [10, 12, 14, 16, 20, 25], DAL_SP = [0.10, 0.125, 0.15, 0.20, 0.25];
+function dalBarArea(phi) { return Math.PI * phi * phi / 400; }
+function sigmaSlim(fe, ft, fiss) {
+  var fp = Math.min(2 / 3 * fe, Math.max(0.5 * fe, 110 * Math.sqrt(1.6 * ft)));
+  return fiss === "fpp" ? fe / 1.15 : (fiss === "ftp" ? 0.8 * fp : fp);
+}
+function elsStress(M, A, d, b) { // M kN.m, A cm2 ; returns x (m), sbc, ss (MPa)
+  var As = A * 1e-4, n = 15;
+  // b x^2/2 = n As (d - x)
+  var x = (-n * As + Math.sqrt(n * n * As * As + 2 * b * n * As * d)) / b;
+  var I = b * x * x * x / 3 + n * As * (d - x) * (d - x);
+  var Mm = M / 1000;
+  return { x: x, sbc: Mm * x / I, ss: n * Mm * (d - x) / I };
+}
+function dalSection(Mels, Mel, h, p) {
+  // p: fc, fe, fiss, cover (m) ; Mels, Mel in kN.m (abs)
+  var b = 1, d = h - (p.cover + 0.01), ft = 0.6 + 0.06 * p.fc, fbu = 0.85 * p.fc / 1.5, fsu = p.fe / 1.15;
+  var sbc = 0.6 * p.fc, ss = sigmaSlim(p.fe, ft, p.fiss);
+  var a1 = 15 * sbc / (15 * sbc + ss), z1 = d * (1 - a1 / 3), Mrb = 0.5 * a1 * (1 - a1 / 3) * b * d * d * sbc * 1000;
+  var Aels = p.fiss === "fpp" ? 0 : Mels / 1000 / (z1 * ss) * 1e4;
+  var mu = Mel / 1000 / (b * d * d * fbu), al = 1.25 * (1 - Math.sqrt(Math.max(0, 1 - 2 * mu))), zu = d * (1 - 0.4 * al);
+  var muLim = p.fe >= 500 ? 0.372 : 0.392;
+  var Aelu = Mel / 1000 / (zu * fsu) * 1e4;
+  var Amin = 0.23 * b * d * ft / p.fe * 1e4;
+  var Areq = Math.max(Aels, Aelu, Amin);
+  var eMax = p.fiss === "fpp" ? Math.min(3 * h, 0.25) : (p.fiss === "ftp" ? Math.min(1.5 * h, 0.20) : Math.min(2 * h, 0.20));
+  // choix pratique : plus petit diamètre permettant un espacement ≥ 10 cm, puis le plus grand espacement suffisant
+  var best = null;
+  for (var bi = 0; bi < DAL_BARS.length && !best; bi++) {
+    var phi = DAL_BARS[bi];
+    for (var si = DAL_SP.length - 1; si >= 0; si--) {
+      var e = DAL_SP[si]; if (e > eMax + 1e-9) continue;
+      var A = dalBarArea(phi) / e; if (A >= Areq - 1e-9) { best = { phi: phi, e: e, A: A }; break; }
+    }
+  }
+  var res = { h: h, d: d, Mels: Mels, Mel: Mel, sbcLim: sbc, ssLim: ss, a1: a1, z1: z1, Mrb: Mrb, Aels: Aels, mu: mu, muLim: muLim, alpha: al, zu: zu, Aelu: Aelu, Amin: Amin, Areq: Areq,
+    okMrb: Mels <= Mrb, okMu: mu <= muLim, bars: best };
+  if (best) { var st = elsStress(Mels, best.A, d, b); res.x = st.x; res.sbc = st.sbc; res.ss = st.ss; res.okEls = st.sbc <= sbc + 1e-6 && (p.fiss === "fpp" || st.ss <= ss + 1e-6); }
+  res.ok = !!best && res.okMrb && res.okMu && res.okEls;
+  return res;
+}
+function dalRepart(A) { // armatures de répartition ≥ A/3 : plus petit diamètre avec espacement ≥ 15 cm
+  var req = A / 3, best = null, phis = [10, 12, 14], sps = [0.15, 0.20, 0.25];
+  for (var i = 0; i < phis.length && !best; i++) for (var j = sps.length - 1; j >= 0; j--) { var a = dalBarArea(phis[i]) / sps[j]; if (a >= req - 1e-9) { best = { phi: phis[i], e: sps[j], A: a }; break; } }
+  return { req: req, bars: best };
+}
+
+
+// Calcul complet d'un dalot cadre : entrées en unités usuelles (m, MPa, kN/m3, kN/m2)
+function dalotCompute(inp) {
+  var g = 9.81;
+  var p = {
+    ncell: inp.ncell, ouv: inp.ouv, hlib: inp.hlib, ed: inp.ed, er: inp.er, ep: inp.ep, eref: inp.ncell > 1 ? inp.eref : inp.ep,
+    fc: inp.fc, gamma_b: 2.5, rosol: inp.gsol / g, Ka: inp.Ka, K0: inp.K0, qsurch: inp.qsurch / g, kv: inp.kv / g,
+    hremb: inp.hremb || 0, rorem: (inp.grem || 20) / g, qrev: 0, lroul: inp.lroul, lcorps: inp.lcorps, step: 0.05, systems: inp.systems
+  };
+  var R = dalotAnalysis(p), F = R.F, coefs = f61Coefs(p, Math.max.apply(null, R.Lspan));
+  function respOf(ef) { var a = new Float64Array(ef.length * 5); ef.forEach(function (f, k) { var s = innerSign(F.els[k].tag); a[5 * k] = s * f.Mi; a[5 * k + 1] = s * f.Mj; a[5 * k + 2] = f.Vi; a[5 * k + 3] = f.Vj; a[5 * k + 4] = -f.Ni; }); return a; }
+  var EV = envelopes(R, p, coefs, respOf);
+  function els(tag) { var o = []; F.els.forEach(function (e, k) { if (e.tag === tag) o.push(k); }); return o; }
+  function V(st, mm, k, slot) { return EV[st][mm][5 * k + slot] * g; }   // kN, kN.m
+  var nc = R.nc, sec = [], dp = { fc: inp.fc, fe: inp.fe, fiss: inp.fiss, cover: inp.cover };
+  function addSec(key, label, h, mEls, mElu, face, elem) {
+    var d = dalSection(Math.abs(mEls), Math.abs(mElu), h, dp);
+    d.key = key; d.label = label; d.face = face; d.elem = elem; d.MelsS = mEls; d.MeluS = mElu; d.rep = d.bars ? dalRepart(d.bars.A) : null; sec.push(d);
+  }
+  function extreme(list, st, mm, slots, fn) { var best = null; list.forEach(function (k) { slots.forEach(function (sl) { var v = V(st, mm, k, sl); if (best === null || fn(v, best)) best = v; }); }); return best || 0; }
+  var gt = function (a, b) { return a > b; }, lt = function (a, b) { return a < b; };
+  ["dal", "rad"].forEach(function (pre) {
+    var isD = pre === "dal", h = isD ? inp.ed : inp.er, lab = isD ? "dalle" : "radier";
+    var all = [], mids = [], innerEnds = [], outerEnds = [];
+    for (var c = 0; c < nc; c++) {
+      var ks = els(pre + c); all = all.concat(ks); mids.push(ks[Math.floor(ks.length / 2)]);
+      (c === 0 ? outerEnds : innerEnds).push([ks[0], 0]); (c === nc - 1 ? outerEnds : innerEnds).push([ks[ks.length - 1], 1]);
+    }
+    var tMax = { ELS: extreme(all, "ELS", "max", [0, 1], gt), ELU: extreme(all, "ELU", "max", [0, 1], gt) };
+    addSec(pre + "_trav_in", lab + "|travee|" + (isD ? "inf" : "sup"), h, tMax.ELS, tMax.ELU, isD ? "inf" : "sup", lab);
+    function endMin(list, st) { var b = 0; list.forEach(function (q) { var v = V(st, "min", q[0], q[1]); if (v < b) b = v; }); return b; }
+    if (innerEnds.length) addSec(pre + "_app_c", lab + "|appui_c|" + (isD ? "sup" : "inf"), h, endMin(innerEnds, "ELS"), endMin(innerEnds, "ELU"), isD ? "sup" : "inf", lab);
+    addSec(pre + "_app_r", lab + "|appui_r|" + (isD ? "sup" : "inf"), h, endMin(outerEnds, "ELS"), endMin(outerEnds, "ELU"), isD ? "sup" : "inf", lab);
+    var mMin = { ELS: Math.min(0, extreme(mids, "ELS", "min", [0], lt)), ELU: Math.min(0, extreme(mids, "ELU", "min", [0], lt)) };
+    addSec(pre + "_trav_out", lab + "|travee|" + (isD ? "sup" : "inf"), h, mMin.ELS, mMin.ELU, isD ? "sup" : "inf", lab);
+  });
+  var w0 = els("wall0"), wN = els("wall" + nc), wm = function (ks) { return ks[Math.floor(ks.length / 2)]; };
+  var both = function (st, mm, slotFn) { var a = slotFn(w0, st, mm), b = slotFn(wN, st, mm); return mm === "min" ? Math.min(a, b) : Math.max(a, b); };
+  var top = function (ks, st, mm) { return V(st, mm, ks[ks.length - 1], 1); }, bot = function (ks, st, mm) { return V(st, mm, ks[0], 0); }, mid = function (ks, st, mm) { return V(st, mm, wm(ks), 0); };
+  addSec("pd_tete", "pd|tete|ext", inp.ep, both("ELS", "min", top), both("ELU", "min", top), "ext", "pd");
+  var midExt = { ELS: both("ELS", "min", mid), ELU: both("ELU", "min", mid) }, midInt = { ELS: both("ELS", "max", mid), ELU: both("ELU", "max", mid) };
+  if (Math.abs(midExt.ELS) >= Math.abs(midInt.ELS)) addSec("pd_mi", "pd|mi|ext", inp.ep, midExt.ELS, midExt.ELU, "ext", "pd");
+  else addSec("pd_mi", "pd|mi|int", inp.ep, midInt.ELS, midInt.ELU, "int", "pd");
+  addSec("pd_pied", "pd|pied|ext", inp.ep, both("ELS", "min", bot), both("ELU", "min", bot), "ext", "pd");
+  // shear (ELU) at member ends
+  var lim = 0.07 * inp.fc / 1.5, shear = [];
+  function vmax(list, st) { var b = 0; list.forEach(function (k) { [2, 3].forEach(function (sl) { b = Math.max(b, Math.abs(V(st, "max", k, sl)), Math.abs(V(st, "min", k, sl))); }); }); return b; }
+  var dAll = [], rAll = [], refAll = [];
+  for (var c = 0; c < nc; c++) { dAll = dAll.concat(els("dal" + c)); rAll = rAll.concat(els("rad" + c)); }
+  for (c = 1; c < nc; c++) refAll = refAll.concat(els("wall" + c));
+  [["dalle", dAll, inp.ed], ["radier", rAll, inp.er], ["pd", w0.concat(wN), inp.ep]].concat(nc > 1 ? [["refend", refAll, inp.eref]] : []).forEach(function (q) {
+    var Vu = vmax(q[1], "ELU"), Vs = vmax(q[1], "ELS"), d = q[2] - (inp.cover + 0.01), tau = Vu / 1000 / (1 * d);
+    shear.push({ elem: q[0], Vu: Vu, Vels: Vs, d: d, tau: tau, lim: lim, ok: tau <= lim });
+  });
+  // normal forces
+  function nmax(ks, st) { var b = -1e9; ks.forEach(function (k) { b = Math.max(b, V(st, "max", k, 4)); }); return b; }
+  var N = { dalle: { ELS: nmax(dAll, "ELS"), ELU: nmax(dAll, "ELU") }, radier: { ELS: nmax(rAll, "ELS"), ELU: nmax(rAll, "ELU") },
+    pdTete: { ELS: Math.max(V("ELS", "max", w0[w0.length - 1], 4), V("ELS", "max", wN[wN.length - 1], 4)), ELU: Math.max(V("ELU", "max", w0[w0.length - 1], 4), V("ELU", "max", wN[wN.length - 1], 4)) },
+    pdPied: { ELS: Math.max(V("ELS", "max", w0[0], 4), V("ELS", "max", wN[0], 4)), ELU: Math.max(V("ELU", "max", w0[0], 4), V("ELU", "max", wN[0], 4)) } };
+  // refend (compression centrée, armatures constructives HA10/20 deux faces)
+  var refend = null;
+  if (nc > 1) {
+    var Nref = { ELS: -1e9, ELU: -1e9 }, Mref = { ELS: 0, ELU: 0 };
+    for (c = 1; c < nc; c++) { var ks2 = els("wall" + c); ["ELS", "ELU"].forEach(function (st) { Nref[st] = Math.max(Nref[st], V(st, "max", ks2[0], 4)); ks2.forEach(function (k) { [0, 1].forEach(function (sl) { Mref[st] = Math.max(Mref[st], Math.abs(V(st, "max", k, sl)), Math.abs(V(st, "min", k, sl))); }); }); }); }
+    var lf = inp.hlib, i = inp.eref / Math.sqrt(12), lam = lf / i, al = lam <= 50 ? 0.85 / (1 + 0.2 * Math.pow(lam / 35, 2)) : 0.6 * Math.pow(50 / lam, 2);
+    var Br = (inp.eref - 0.02) * (1 - 0.02), Ac = 2 * dalBarArea(10) / 0.20, Nlim = al * (Br * inp.fc / (0.9 * 1.5) + Ac * 1e-4 * inp.fe / 1.15) * 1000;
+    refend = { N: Nref, M: Mref, sigma: Nref.ELU / 1000 / (inp.eref * 1), lf: lf, lambda: lam, alpha: al, Br: Br, A: Ac, Nlim: Nlim, ok: Nref.ELU <= Nlim };
+  }
+  // contrainte moyenne sur le sol
+  var Bext = R.xs[R.xs.length - 1] + inp.ep, feet = { ELS: 0, ELU: 0 };
+  for (c = 0; c <= nc; c++) { var kw = els("wall" + c)[0]; feet.ELS += V("ELS", "max", kw, 4); feet.ELU += V("ELU", "max", kw, 4); }
+  var Wr = 25 * inp.er * Bext, soil = { feet: feet, Wr: Wr, Bext: Bext, ELS: (feet.ELS + Wr) / Bext, ELU: (feet.ELU + 1.35 * Wr) / Bext, adm: inp.sadm * 1000 };
+  soil.ok = soil.ELS <= soil.adm + 1e-6;
+  // épures : stations along each member
+  var members = [];
+  for (c = 0; c < nc; c++) { members.push({ tag: "rad" + c, kind: "h", inner: 1 }); members.push({ tag: "dal" + c, kind: "h", inner: -1 }); }
+  for (c = 0; c <= nc; c++) members.push({ tag: "wall" + c, kind: "v", inner: c === 0 ? 1 : -1 });
+  members.forEach(function (m) {
+    var ks = els(m.tag); m.pts = [];
+    ks.forEach(function (k, idx) {
+      var e = F.els[k], a = F.nodes[e.i], b = F.nodes[e.j];
+      [[a, 0, 2], [b, 1, 3]].forEach(function (q) {
+        var o = { x: q[0].x, y: q[0].y };
+        ["ELS", "ELU"].forEach(function (st) { o[st] = { Mmax: V(st, "max", k, q[1]), Mmin: V(st, "min", k, q[1]), Vmax: V(st, "max", k, q[2]), Vmin: V(st, "min", k, q[2]), Nmax: V(st, "max", k, 4), Nmin: V(st, "min", k, 4) }; });
+        m.pts.push(o);
+      });
+    });
+  });
+  return { nc: nc, p: p, coefs: coefs, xs: R.xs, H: R.H, Lspan: R.Lspan, E: R.E * g / 1000, sections: sec, shear: shear, N: N, refend: refend, soil: soil, members: members,
+    ok: sec.every(function (s) { return s.ok; }) && shear.every(function (s) { return s.ok; }) && (!refend || refend.ok) };
+}
+
+window.SMDalot = { compute: dalotCompute, coefs: f61Coefs, sigmaSlim: sigmaSlim, barArea: dalBarArea };
+})();

@@ -1416,6 +1416,191 @@
                : "Dimensionnement établi conformément au guide LCPC-SETRA 1994 (méthode rationnelle, modèle multicouche élastique linéaire, bibliothèque de matériaux Alizé-LCPC), à partir des données d'entrée indiquées dans la présente note. Les caractéristiques de la plateforme sont celles du rapport géotechnique du projet. Note générée par StructuMate, plateforme d'ingénierie civile." };
   }
 
+  // ===== Dalot cadre : épures, ferraillage, note =====
+  function dlSecName(s) {
+    var p = s.label.split("|"), en = lang === "en";
+    var el = { dalle: en ? "Top slab" : "Dalle", radier: en ? "Bottom slab" : "Radier", pd: en ? "Side wall" : "Pied-droit" }[p[0]];
+    var pos = { travee: en ? "span" : "travée", appui_c: en ? "intermediate support" : "appui intermédiaire", appui_r: en ? "end support" : "appui de rive", tete: en ? "top" : "tête", mi: en ? "mid-height" : "mi-hauteur", pied: en ? "bottom" : "pied" }[p[1]];
+    var face = { inf: en ? "bottom face" : "face inf.", sup: en ? "top face" : "face sup.", ext: en ? "outer face" : "face ext.", int: en ? "inner face" : "face int." }[p[2]];
+    return el + " – " + pos + " (" + face + ")";
+  }
+  function dlBars(b) { return b ? "HA" + b.phi + " / " + fmt(b.e * 100, 1) : "—"; }
+  function dlDiag(r, st, q) {
+    var W = 660, Bx = r.xs[r.xs.length - 1], H = r.H, sc = Math.min((W - 170) / Bx, 230 / H), X0 = 85, Y0 = 70;
+    function X(x) { return X0 + x * sc; } function Y(y) { return Y0 + (H - y) * sc; }
+    var keyMax = q + "max", keyMin = q + "min", vmax = 1e-9;
+    r.members.forEach(function (m) { m.pts.forEach(function (pt) { vmax = Math.max(vmax, Math.abs(pt[st][keyMax]), Math.abs(pt[st][keyMin])); }); });
+    var k = 40 / vmax, out = "", unit = q === "M" ? "kN·m" : "kN";
+    var col = q === "M" ? "#1e5fa8" : (q === "V" ? "#d9822b" : "#0e9f6e");
+    // frame
+    r.members.forEach(function (m) { var a = m.pts[0], b = m.pts[m.pts.length - 1]; out += L_(X(a.x), Y(a.y), X(b.x), Y(b.y), RF.ink, 2.2); });
+    var labels = [];
+    function lab(x, y, v) {
+      for (var i = 0; i < labels.length; i++) if (Math.abs(labels[i][0] - x) < 40 && Math.abs(labels[i][1] - y) < 12) return;
+      labels.push([x, y]); out += T_(x, y, fmt(v, 1), "middle", "diag-val");
+    }
+    r.members.forEach(function (m) {
+      [keyMax, keyMin].forEach(function (key) {
+        var d = "";
+        m.pts.forEach(function (pt, i) {
+          var v = pt[st][key], px = X(pt.x), py = Y(pt.y);
+          if (m.kind === "h") py += -m.inner * v * k; else px += m.inner * v * k;
+          d += (i ? " L" : "M") + px.toFixed(1) + "," + py.toFixed(1);
+        });
+        var a = m.pts[0], b = m.pts[m.pts.length - 1];
+        d = "M" + X(a.x).toFixed(1) + "," + Y(a.y).toFixed(1) + " " + d.replace(/^M/, "L") + " L" + X(b.x).toFixed(1) + "," + Y(b.y).toFixed(1) + " Z";
+        out += '<path d="' + d + '" fill="' + col + '" fill-opacity="0.18" stroke="' + col + '" stroke-width="1.3"/>';
+      });
+      // labels at ends and middle: value with largest magnitude
+      [0, Math.floor(m.pts.length / 2), m.pts.length - 1].forEach(function (i) {
+        var pt = m.pts[i], vM = pt[st][keyMax], vm = pt[st][keyMin], v = Math.abs(vM) >= Math.abs(vm) ? vM : vm;
+        if (Math.abs(v) < 0.04 * vmax) return;
+        var px = X(pt.x), py = Y(pt.y);
+        if (m.kind === "h") py += -m.inner * v * k + (-m.inner * v > 0 ? -5 : 13); else px += m.inner * v * k + (m.inner * v > 0 ? 18 : -18);
+        if (i === 0 && m.kind === "h") px += 18; if (i === m.pts.length - 1 && m.kind === "h") px -= 18;
+        if (m.kind === "v") py += (i === 0 ? -10 : (i === m.pts.length - 1 ? 14 : 0));
+        lab(px, py, v);
+      });
+    });
+    var title = { M: t("dl_epM"), V: t("dl_epV"), N: t("dl_epN") }[q] + " — " + st;
+    out = '<text x="12" y="20" class="diag-title">' + esc(title) + '</text><text x="' + (W - 12) + '" y="20" text-anchor="end" class="diag-unit">' + unit + "</text>" + out;
+    return '<svg class="diag" viewBox="0 0 ' + W + " " + (Y0 + H * sc + 50) + '" role="img" aria-label="' + esc(title) + '">' + out + "</svg>";
+  }
+  function dlEpures(r) {
+    var h = '<div class="epures"><h3>' + esc(t("ep_title")) + "</h3>";
+    ["M", "V", "N"].forEach(function (q) { ["ELS", "ELU"].forEach(function (st) { h += dlDiag(r, st, q); }); });
+    return h + '<p class="small">' + esc(t("dl_ep_note")) + "</p></div>";
+  }
+  function dlDraw(inp, r) {
+    var S = {}; r.sections.forEach(function (s) { S[s.key] = s; });
+    var Bx = r.xs[r.xs.length - 1], W = 660, sc = Math.min(430 / (Bx + inp.ep), 240 / (r.H + (inp.ed + inp.er) / 2)), X0 = 110, Y0 = 70;
+    var tot = inp.hlib + inp.ed + inp.er;
+    function X(x) { return X0 + (x + inp.ep / 2) * sc; } function Y(y) { return Y0 + (tot - y) * sc; }   // y from bottom of radier
+    var out = "", xL = -inp.ep / 2, xR = Bx + inp.ep / 2, c = 0.04;
+    out += R_(X(xL), Y(tot), (xR - xL) * sc, tot * sc, "#d5dbe3", RF.edge, 1.4);
+    for (var i = 0; i < r.xs.length - 1; i++) {
+      var a = r.xs[i] + (i === 0 ? inp.ep : inp.eref) / 2, b = r.xs[i + 1] - (i === r.xs.length - 2 ? inp.ep : inp.eref) / 2;
+      out += R_(X(a), Y(inp.er + inp.hlib), (b - a) * sc, inp.hlib * sc, "#fff", RF.edge, 1.2);
+      var L = r.Lspan[i];
+      // dalle : nappe inf (travée), radier : nappe sup (travée)
+      out += L_(X(a) + 4, Y(inp.er + inp.hlib + c), X(b) - 4, Y(inp.er + inp.hlib + c), RF.main, 2.2);
+      out += L_(X(a) + 4, Y(inp.er - c), X(b) - 4, Y(inp.er - c), RF.main, 2.2);
+      out += T_((X(a) + X(b)) / 2, Y(inp.er + inp.hlib + c) + 14, dlBars(S.dal_trav_in.bars), "middle", "rf-lbl rf-red");
+      out += T_((X(a) + X(b)) / 2, Y(inp.er - c) - 6, dlBars(S.rad_trav_in.bars), "middle", "rf-lbl rf-red");
+    }
+    // nappes continues ext.
+    out += L_(X(xL) + 4, Y(tot - c), X(xR) - 4, Y(tot - c), RF.sec, 1.5) + L_(X(xL) + 4, Y(c), X(xR) - 4, Y(c), RF.sec, 1.5);
+    // chapeaux
+    r.xs.forEach(function (x, i) {
+      var inner = i > 0 && i < r.xs.length - 1, Lm = 0.3 * Math.max.apply(null, r.Lspan);
+      var x0 = inner ? x - Lm : (i === 0 ? xL : x - Lm), x1 = inner ? x + Lm : (i === 0 ? x + Lm : xR);
+      out += L_(X(x0) + 4, Y(tot - c - 0.03), X(x1) - 4, Y(tot - c - 0.03), "#b7791f", 2.4);
+      out += L_(X(x0) + 4, Y(c + 0.03), X(x1) - 4, Y(c + 0.03), "#b7791f", 2.4);
+    });
+    // pieds-droits : face ext + int
+    [xL, xR].forEach(function (xe, j) {
+      var xo = j === 0 ? xe + c : xe - c, xi = j === 0 ? xe + inp.ep - c : xe - inp.ep + c;
+      out += L_(X(xo), Y(tot) + 4, X(xo), Y(0) - 4, RF.main, 2.2) + L_(X(xi), Y(tot - inp.ed) + 2, X(xi), Y(inp.er) - 2, RF.sec, 1.4);
+    });
+    if (S.dal_app_c) out += T_(X(r.xs[1]), Y(tot) - 8, t("dl_chap") + " " + dlBars(S.dal_app_c.bars), "middle", "rf-lbl rf-orange");
+    out += T_(X(xL), Y(tot) - 8, dlBars(S.dal_app_r.bars), "start", "rf-lbl rf-orange");
+    if (S.rad_app_c) out += T_(X(r.xs[1]), Y(0) + 16, t("dl_chap") + " " + dlBars(S.rad_app_c.bars), "middle", "rf-lbl rf-orange");
+    out += T_(X(xL), Y(0) + 16, dlBars(S.rad_app_r.bars), "start", "rf-lbl rf-orange");
+    out += T_(X(xL) - 8, Y(tot) + 16, t("dl_head") + " " + dlBars(S.pd_tete.bars), "end", "rf-lbl rf-red");
+    out += T_(X(xL) - 8, Y(tot / 2) + 4, t("dl_mid") + " " + dlBars(S.pd_mi.bars), "end", "rf-lbl rf-red");
+    out += T_(X(xL) - 8, Y(0) - 8, t("dl_foot") + " " + dlBars(S.pd_pied.bars), "end", "rf-lbl rf-red");
+    if (r.nc > 1) {
+      r.xs.slice(1, -1).forEach(function (x) { out += L_(X(x - inp.eref / 2 + c), Y(tot - inp.ed) + 2, X(x - inp.eref / 2 + c), Y(inp.er) - 2, RF.sec, 1.4) + L_(X(x + inp.eref / 2 - c), Y(tot - inp.ed) + 2, X(x + inp.eref / 2 - c), Y(inp.er) - 2, RF.sec, 1.4); });
+      out += T_(X(r.xs[1]), Y(tot / 2) + 4, t("dl_refend") + " HA10/20", "middle", "rf-lbl rf-blue");
+    }
+    out += T_(X(xR) + 8, Y(tot - c) + 4, t("dl_cont_top") + " " + dlBars(S.dal_trav_out.bars), "start", "rf-lbl rf-blue");
+    out += T_(X(xR) + 8, Y(c) + 4, t("dl_cont_bot") + " " + dlBars(S.rad_trav_out.bars), "start", "rf-lbl rf-blue");
+    out += dimH(X(xL), X(xR), Y(0) + 34, m2(xR - xL));
+    return rfWrap([rfSvg(W + 120, Y(0) + 50, t("dl_draw_t"), out)], t("dl_draw_note"));
+  }
+  function noteDalot(inp, r, figs) {
+    var en = lang === "en", c = r.coefs, ft = 0.6 + 0.06 * inp.fc, kN = function (v, n) { return fmt(v, n === undefined ? 1 : n); }, T9 = function (v) { return fmt(v / 9.81, 2); };
+    var Bext = r.soil.Bext, Hext = inp.hlib + inp.ed + inp.er, S = [];
+    S.push({ h: en ? "Purpose" : "Objet de la note", text: en ? "This note justifies the structural design of a closed reinforced concrete box culvert with " + inp.ncell + " cell(s) of " + fmt(inp.ouv, 2) + " m × " + fmt(inp.hlib, 2) + " m: assumptions, plane frame model, internal forces (bending moments, shear and normal forces) at SLS and ULS, reinforcement according to BAEL 91 revised 99 and soil pressure."
+      : "La présente note justifie le dimensionnement structural d'un dalot cadre fermé en béton armé à " + inp.ncell + " cellule(s) de " + fmt(inp.ouv, 2) + " m × " + fmt(inp.hlib, 2) + " m de section libre. Elle présente les hypothèses, la modélisation en portique plan, les sollicitations (moments fléchissants, efforts tranchants et efforts normaux) à l'ELS et à l'ELU, le calcul des armatures selon le BAEL 91 modifié 99 et la contrainte transmise au sol." });
+    S.push({ h: en ? "Codes" : "Règlements de référence", rows: [
+      ["Fascicule 61, titre II", "", en ? "load programmes for road bridges" : "programmes de charges et épreuves des ponts-routes"],
+      ["BAEL 91 révisé 99", "", en ? "reinforced concrete design at limit states" : "béton armé aux états limites"]] });
+    S.push({ h: en ? "Description of the structure" : "Description de l'ouvrage", rows: [
+      [en ? "Number of cells" : "Nombre de cellules", "", String(inp.ncell)],
+      [en ? "Clear opening × clear height" : "Ouverture libre × hauteur libre", "", fmt(inp.ouv, 2) + " m × " + fmt(inp.hlib, 2) + " m"],
+      [en ? "Top slab / bottom slab thickness" : "Épaisseur dalle / radier", "", fmt(inp.ed * 100, 0) + " cm / " + fmt(inp.er * 100, 0) + " cm"],
+      [en ? "Side walls / intermediate wall" : "Pieds-droits / refend", "", fmt(inp.ep * 100, 0) + " cm" + (inp.ncell > 1 ? " / " + fmt(inp.eref * 100, 0) + " cm" : "")],
+      [en ? "External dimensions" : "Dimensions extérieures", "", fmt(Bext, 2) + " m × " + fmt(Hext, 2) + " m"],
+      [en ? "Fill on top slab" : "Remblai sur la dalle", "", inp.hremb > 0 ? fmt(inp.hremb, 2) + " m" : (en ? "none (traffic directly on the slab)" : "aucun (circulation directement sur la dalle)")],
+      [en ? "Barrel length / carriageway width" : "Longueur du corps / largeur roulable", "", fmt(inp.lcorps, 2) + " m / " + fmt(inp.lroul, 2) + " m"]] });
+    S.push({ h: en ? "Materials and assumptions" : "Matériaux et hypothèses de calcul", rows: [
+      ["fc28", "", fmt(inp.fc, 0) + " MPa"], ["ft28 = 0,6 + 0,06 fc28", "", fmt(ft, 2) + " MPa"],
+      ["fbu = 0,85 fc28 / 1,5", "", fmt(0.85 * inp.fc / 1.5, 2) + " MPa"], ["σbc = 0,6 fc28", "", fmt(0.6 * inp.fc, 1) + " MPa"],
+      ["E28 = 11 000 fc28^(1/3)", "", fmt(r.E, 0) + " MPa"], ["fe / γs", "fe = " + fmt(inp.fe, 0) + " MPa", fmt(inp.fe / 1.15, 0) + " MPa"],
+      [en ? "Cracking" : "Fissuration", "", { fp: en ? "harmful" : "préjudiciable", ftp: en ? "very harmful" : "très préjudiciable", fpp: en ? "not harmful" : "peu préjudiciable" }[inp.fiss]],
+      ["σs (ELS)", inp.fiss === "fpp" ? "—" : "min[2/3 fe ; max(0,5 fe ; 110√(η ft28))]" + (inp.fiss === "ftp" ? " × 0,8" : ""), fmt(window.SMDalot.sigmaSlim(inp.fe, ft, inp.fiss), 0) + " MPa"],
+      [en ? "Cover / effective depth" : "Enrobage / hauteur utile", "d = h − (c + 1 cm)", fmt(inp.cover * 100, 0) + " cm"],
+      [en ? "Lateral fill" : "Terrain latéral", "γ ; φ", fmt(inp.gsol, 0) + " kN/m³ ; " + fmt(inp.phi, 0) + "°"],
+      ["Ka = tan²(45° − φ/2) ; K0 = 1 − sin φ", en ? "envelope" : "en enveloppe", fmt(inp.Ka, 2) + " ; " + fmt(inp.K0, 2)],
+      [en ? "Surcharge on lateral fill" : "Surcharge sur le terrain latéral", "K0 × q", fmt(inp.qsurch, 0) + " kN/m² → " + fmt(inp.K0 * inp.qsurch, 1) + " kN/m²"],
+      [en ? "Subgrade reaction modulus" : "Module de réaction du sol", "kv", fmt(inp.kv, 0) + " kN/m³"]] });
+    var z0 = inp.hremb + inp.ed / 2, zb = z0 + r.H;
+    S.push({ h: en ? "Permanent loads" : "Charges permanentes", rows: [
+      [en ? "Self-weight" : "Poids propre", "25 kN/m³", en ? "applied to all members" : "appliqué à toutes les barres"],
+      [en ? "Fill on slab" : "Remblai sur dalle", "γr × hr", fmt((inp.grem || 20) * inp.hremb, 1) + " kN/m²"],
+      [en ? "Earth pressure (top / bottom of side walls)" : "Poussée sur pieds-droits (haut / bas)", "p = K γ z ; z = " + fmt(z0, 2) + " / " + fmt(zb, 2) + " m",
+        "Ka : " + fmt(inp.Ka * inp.gsol * z0, 2) + " / " + fmt(inp.Ka * inp.gsol * zb, 2) + " ; K0 : " + fmt(inp.K0 * inp.gsol * z0, 2) + " / " + fmt(inp.K0 * inp.gsol * zb, 2) + " kN/m²"]] });
+    S.push({ h: en ? "Traffic loads (Fascicule 61 titre II)" : "Charges d'exploitation (Fascicule 61 titre II)", rows: [
+      [en ? "Bridge class / lanes" : "Classe du pont / voies", "", c.cls + " / " + c.nv + " × " + fmt(c.v, 2) + " m"],
+      ["a1 ; a2 = v0 / v", "", fmt(c.a1, 2) + " ; " + fmt(c.a2, 3)], ["bc ; bt", "", fmt(c.bc, 2) + " ; " + fmt(c.bt, 2)],
+      ["A(l) = (2,30 + 360/(l+12)) a1 a2", "l = " + fmt(r.Lspan[0], 2) + " m / " + fmt(r.xs[r.xs.length - 1], 2) + " m", fmt((2.3 + 360 / (r.Lspan[0] + 12)) * c.a1 * c.a2, 2) + " / " + fmt((2.3 + 360 / (r.xs[r.xs.length - 1] + 12)) * c.a1 * c.a2, 2) + " kN/m²"],
+      [en ? "Diffusion (fill + half slab)" : "Diffusion (remblai + demi-dalle)", "45°", fmt(c.hd, 2) + " m"],
+      [en ? "Plate effect width" : "Effet de plaque", "b = 2,4 x (1 − x/L), x = L/4", fmt(c.bpl, 2) + " m"],
+      [en ? "Effective widths Bc / Bt / Br / Mc120" : "Largeurs efficaces Bc / Bt / Br / Mc120", "", fmt(c.w.Bc, 2) + " / " + fmt(c.w.Bt, 2) + " / " + fmt(c.w.Br, 2) + " / " + fmt(c.w.Mc, 2) + " m"],
+      [en ? "Coefficients per metre Bc / Bt / Br / Mc120" : "Coefficients par mètre Bc / Bt / Br / Mc120", "", fmt(c.kx.Bc, 3) + " / " + fmt(c.kx.Bt, 3) + " / " + fmt(c.kx.Br, 3) + " / " + fmt(c.kx.Mc, 3)],
+      ["δ = 1 + 0,4/(1+0,2L) + 0,6/(1+4G/S)", "G = " + fmt(c.G * 9.81, 0) + " kN", "Bc " + fmt(c.delta.Bc, 3) + " ; Bt " + fmt(c.delta.Bt, 3) + " ; Br " + fmt(c.delta.Br, 3) + " ; Mc120 " + fmt(c.delta.Mc, 3)]] });
+    S.push({ h: en ? "Load combinations" : "Combinaisons d'actions", rows: [
+      ["ELU", "", "1,35 (G + P) + 1,605 Q(A, Bc, Bt, Br) ; 1,35 (G + P) + 1,35 Mc120"],
+      ["ELS", "", "G + P + 1,20 Q(A, Bc, Bt, Br) ; G + P + 1,00 Mc120"],
+      [en ? "Envelopes" : "Enveloppes", "", en ? "Ka/K0 earth pressure, G at 1,00 or 1,35, moving convoys (step 5 cm)" : "poussée Ka/K0, G à 1,00 ou 1,35 (ELU), convois déplacés au pas de 5 cm"]] });
+    S.push({ h: en ? "Plane frame model" : "Modélisation", text: en ? "The culvert is modelled as a closed plane frame on a 1 m strip along the axis, at member centrelines (spans " + r.Lspan.map(function (x) { return fmt(x, 2); }).join(" ; ") + " m, height " + fmt(r.H, 2) + " m). Members are divided into finite elements; the bottom slab rests on distributed Winkler springs (kv), with a single horizontal restraint. Influence lines of the top slab are used to move the convoys."
+      : "Le dalot est ramené à un portique plan fermé sur une bande de 1 m prise le long de l'axe, en fibres moyennes (portées " + r.Lspan.map(function (x) { return fmt(x, 2); }).join(" ; ") + " m, hauteur " + fmt(r.H, 2) + " m). Les barres sont découpées en éléments finis ; le radier repose sur des ressorts verticaux répartis (kv), avec un seul blocage horizontal. Les convois sont déplacés sur la dalle au moyen des lignes d'influence." });
+    S.push({ h: en ? "Internal forces" : "Résultats : moments, efforts tranchants et efforts normaux", html: figs.ep, table: { head: ["Section", "M ELS (kN·m)", "M ELS (t·m)", "M ELU (kN·m)", "M ELU (t·m)"],
+      rows: r.sections.map(function (s) { return [dlSecName(s), kN(Math.abs(s.Mels)), T9(Math.abs(s.Mels)), kN(Math.abs(s.Mel)), T9(Math.abs(s.Mel))]; }) },
+      text: (en ? "Normal forces (compression +, kN/m) – SLS / ULS: top slab " : "Efforts normaux (compression +, kN/m) – ELS / ELU : dalle ") + kN(r.N.dalle.ELS) + " / " + kN(r.N.dalle.ELU) + (en ? "; bottom slab " : " ; radier ") + kN(r.N.radier.ELS) + " / " + kN(r.N.radier.ELU) + (en ? "; side wall top " : " ; pied-droit tête ") + kN(r.N.pdTete.ELS) + " / " + kN(r.N.pdTete.ELU) + (en ? ", bottom " : ", pied ") + kN(r.N.pdPied.ELS) + " / " + kN(r.N.pdPied.ELU) + "." });
+    var g = r.sections.slice().sort(function (a, b) { return b.Areq - a.Areq; })[0];
+    S.push({ h: en ? "Reinforcement – method and detailed example" : "Calcul des armatures – méthode et exemple détaillé", rows: [
+      [en ? "Section" : "Section", "", dlSecName(g)], ["M ELS ; M ELU", "", kN(Math.abs(g.Mels)) + " ; " + kN(Math.abs(g.Mel)) + " kN·m"], ["h ; d", "", fmt(g.h * 100, 0) + " ; " + fmt(g.d * 100, 0) + " cm"],
+      ["α1 = 15σbc / (15σbc + σs)", "", fmt(g.a1, 3)], ["z = d (1 − α1/3)", "", fmt(g.z1, 3) + " m"],
+      ["Mrb = ½ α1 (1 − α1/3) b d² σbc", "", fmt(g.Mrb, 0) + " kN·m " + (g.okMrb ? "≥ M ELS ✓ (A' = 0)" : "< M ELS ✗")],
+      ["A(ELS) = M / (z σs)", "", fmt(g.Aels, 2) + " cm²"], ["μ = M / (b d² fbu)", "", fmt(g.mu, 3) + (g.okMu ? " ≤ μl ✓" : " > μl ✗")],
+      ["α = 1,25 (1 − √(1 − 2μ)) ; z = d (1 − 0,4α)", "", fmt(g.alpha, 3) + " ; " + fmt(g.zu, 3) + " m"], ["A(ELU) = M / (z fsu)", "", fmt(g.Aelu, 2) + " cm²"],
+      ["Amin = 0,23 b d ft28 / fe", "", fmt(g.Amin, 2) + " cm²"], [en ? "Adopted" : "Retenu", "", dlBars(g.bars) + " = " + fmt(g.bars.A, 2) + " cm² ; x = " + fmt(g.x * 100, 1) + " cm ; σbc = " + fmt(g.sbc, 1) + " MPa ; σs = " + fmt(g.ss, 0) + " MPa"]] });
+    S.push({ h: en ? "Reinforcement of all sections (cm²/m)" : "Armatures de toutes les sections (cm²/m)", table: { head: ["Section", "A ELS", "A ELU", "Amin", en ? "Bars" : "Armatures", "A", "σbc", "σs", en ? "Check" : "Vérif."],
+      rows: r.sections.map(function (s) { return [dlSecName(s), fmt(s.Aels, 2), fmt(s.Aelu, 2), fmt(s.Amin, 2), dlBars(s.bars), s.bars ? fmt(s.bars.A, 2) : "—", s.bars ? fmt(s.sbc, 1) : "—", s.bars ? fmt(s.ss, 0) : "—", s.ok ? "OK" : "✗"]; }) } });
+    S.push({ h: en ? "Shear (ULS)" : "Effort tranchant (ELU)", table: { head: [en ? "Member" : "Élément", "Vu (kN/m)", "Vu (t/m)", "d (m)", "τu (MPa)", en ? "Limit" : "Limite", en ? "Check" : "Vérif."],
+      rows: r.shear.map(function (s) { return [{ dalle: en ? "Top slab" : "Dalle", radier: en ? "Bottom slab" : "Radier", pd: en ? "Side walls" : "Pieds-droits", refend: en ? "Intermediate wall" : "Refend" }[s.elem], kN(s.Vu), T9(s.Vu), fmt(s.d, 2), fmt(s.tau, 2), fmt(s.lim, 2), s.ok ? "OK" : "✗"]; }) },
+      text: en ? "τu,lim = 0,07 fc28 / γb (slabs cast without construction joint): no shear reinforcement required when satisfied." : "τu,lim = 0,07 fc28 / γb (dalles bétonnées sans reprise) : aucune armature d'effort tranchant n'est nécessaire lorsque la condition est vérifiée." });
+    S.push({ h: en ? "Distribution bars (≥ A/3)" : "Armatures de répartition (≥ A/3)", table: { head: [en ? "Layer" : "Nappe", en ? "Main A" : "A principale", "A/3", en ? "Distribution" : "Répartition"],
+      rows: r.sections.map(function (s) { return [dlSecName(s), s.bars ? fmt(s.bars.A, 2) : "—", s.rep ? fmt(s.rep.req, 2) : "—", s.rep && s.rep.bars ? dlBars(s.rep.bars) + " (" + fmt(s.rep.bars.A, 2) + ")" : "—"]; }) } });
+    if (r.refend) S.push({ h: en ? "Intermediate wall" : "Refend", rows: [
+      ["Nu", "", kN(r.refend.N.ELU) + " kN/m (" + T9(r.refend.N.ELU) + " t/m)"], ["σ = Nu / (b e)", "", fmt(r.refend.sigma, 2) + " MPa"],
+      ["λ = lf / i ; lf = " + fmt(r.refend.lf, 2) + " m", "", fmt(r.refend.lambda, 1)], ["α", "", fmt(r.refend.alpha, 3)],
+      ["Nlim = α [Br fc28/(0,9 γb) + A fe/γs]", "HA10/20 " + (en ? "both faces" : "deux faces"), fmt(r.refend.Nlim, 0) + " kN/m " + (r.refend.ok ? "≥ Nu ✓" : "< Nu ✗")]] });
+    S.push({ h: en ? "Soil pressure" : "Contrainte transmise au sol", rows: [
+      [en ? "Sum of normal forces at wall bottoms" : "Somme des efforts normaux de pied", "", kN(r.soil.feet.ELS) + " / " + kN(r.soil.feet.ELU) + " kN/m (ELS / ELU)"],
+      [en ? "Bottom slab weight" : "Poids du radier", "25 × er × B", kN(r.soil.Wr) + " kN/m"],
+      [en ? "Mean pressure over " : "Contrainte moyenne sur ", fmt(r.soil.Bext, 2) + " m", fmt(r.soil.ELS, 0) + " kPa (ELS) ; " + fmt(r.soil.ELU, 0) + " kPa (ELU)"],
+      [en ? "Allowable (SLS)" : "Contrainte admissible (ELS)", "", fmt(r.soil.adm, 0) + " kPa " + (r.soil.ok ? "✓" : "✗")]] });
+    S.push({ h: "Conclusion", text: (r.ok ? (en ? "The box culvert is justified with the following reinforcement: " : "Le dalot est justifié avec le ferraillage suivant : ") : (en ? "Some checks are not satisfied; the thicknesses must be increased. Reinforcement: " : "Certaines vérifications ne sont pas satisfaites ; les épaisseurs doivent être augmentées. Ferraillage : ")) +
+      r.sections.map(function (s) { return dlSecName(s) + " " + dlBars(s.bars); }).join(" ; ") + "." });
+    S.push({ h: nc("s_draw"), html: figs.rf });
+    return { title: (en ? "Box culvert " : "Dalot ") + inp.ncell + " × " + fmt(inp.ouv, 2) + " × " + fmt(inp.hlib, 2), sections: S,
+      warn: en ? "Calculations carried out in accordance with Fascicule 61 titre II (traffic loads) and BAEL 91 revised 99 (reinforced concrete), on a closed plane frame model with the bottom slab on elastic springs, based on the input data stated in this note. Soil properties are those of the project geotechnical report. Note generated by StructuMate, civil engineering platform."
+        : "Calculs établis conformément au Fascicule 61 titre II (charges routières) et au BAEL 91 révisé 99 (béton armé), sur un modèle de portique plan fermé avec radier sur appuis élastiques, à partir des données d'entrée indiquées dans la présente note. Les caractéristiques du sol sont celles du rapport géotechnique du projet. Note générée par StructuMate, plateforme d'ingénierie civile." };
+  }
+
   function viewCalc(el) {
     var dosages = [150, 250, 300, 350, 400];
     el.innerHTML =
@@ -1569,6 +1754,28 @@
         "</div>" +
         '<p class="small">' + esc(t("pi_hint")) + "</p>" +
         '<button class="btn-primary" id="piGo" type="button">' + esc(t("compute")) + '</button><div class="result" id="piRes"></div></div>' +
+
+      // Dalot
+      '<div class="card"><h2>🌉 ' + esc(t("c_dl_t")) + "</h2><p>" + esc(t("c_dl_d")) + "</p>" +
+        "<h4>" + esc(t("dl_geo")) + "</h4>" +
+        '<div class="form-row">' +
+          '<label for="dlN">' + esc(t("dl_ncell")) + '<select id="dlN"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option><option value="4">4</option></select></label>' +
+          field("dlO", "dl_ouv", "3") + field("dlH", "dl_hlib", "2") + field("dlRem", "dl_rem", "0") +
+        "</div>" +
+        '<div class="form-row">' + field("dlEd", "dl_ed", "0.30") + field("dlEr", "dl_er", "0.30") + field("dlEp", "dl_ep", "0.25") + field("dlErf", "dl_eref", "0.25") + "</div>" +
+        '<div class="form-row">' + field("dlLc", "dl_lcorps", "7.5") + field("dlLr", "dl_lroul", "7.5") + "</div>" +
+        "<h4>" + esc(t("dl_mat")) + "</h4>" +
+        '<div class="form-row">' + field("dlFc", "pi_fc", "27") +
+          '<label for="dlFe">' + esc(t("fd_fe")) + '<select id="dlFe"><option value="500" selected>HA Fe E500</option><option value="400">HA Fe E400</option></select></label>' +
+          '<label for="dlFi">' + esc(t("dl_fiss")) + '<select id="dlFi"><option value="fp" selected>' + esc(t("dl_fp")) + '</option><option value="ftp">' + esc(t("dl_ftp")) + '</option><option value="fpp">' + esc(t("dl_fpp")) + "</option></select></label>" +
+          field("dlCv", "dl_cover", "0.03") + "</div>" +
+        "<h4>" + esc(t("dl_soil")) + "</h4>" +
+        '<div class="form-row">' + field("dlGs", "dl_gsol", "18") + field("dlPhi", "dl_phi", "30") + field("dlQs", "dl_qs", "10") + field("dlKv", "dl_kv", "10000") + field("dlSa", "dl_sadm", "0.10") + "</div>" +
+        "<h4>" + esc(t("dl_loads")) + "</h4>" +
+        '<div class="form-row">' + [["A", "A(l)"], ["Bc", "Bc"], ["Bt", "Bt"], ["Br", "Br"], ["Mc", "Mc120"]].map(function (q) {
+          return '<label class="check"><input type="checkbox" id="dlS' + q[0] + '" checked> ' + q[1] + "</label>"; }).join("") + "</div>" +
+        '<p class="small">' + esc(t("dl_hint")) + "</p>" +
+        '<button class="btn-primary" id="dlGo" type="button">' + esc(t("compute")) + '</button><div class="result" id="dlRes"></div></div>' +
 
       // Chaussée
       '<div class="card"><h2>🛣️ ' + esc(t("c_pv_t")) + "</h2><p>" + esc(t("c_pv_d")) + "</p>" +
@@ -2101,6 +2308,39 @@
       var pdr = drawPile({ D: num("piD"), L: num("piL"), bars: r.bars, cage: cage, n: r.n });
       html += pdr + noteButton(notePiles({ N: num("piN"), D: num("piD"), L: num("piL"), qp: num("piQp"), qs: num("piQs"), Fp: num("piFp"), Fs: num("piFs"), fc: num("piFc") }, r, cage, pdr));
       showResult("piRes", html);
+    };
+
+    // ----- Dalot -----
+    document.getElementById("dlGo").onclick = function () {
+      var phi = num("dlPhi"), nc0 = Number(document.getElementById("dlN").value);
+      var inp = { ncell: nc0, ouv: num("dlO"), hlib: num("dlH"), hremb: num("dlRem") || 0, ed: num("dlEd"), er: num("dlEr"), ep: num("dlEp"), eref: num("dlErf"),
+        lcorps: num("dlLc"), lroul: num("dlLr"), fc: num("dlFc"), fe: num("dlFe"), fiss: document.getElementById("dlFi").value, cover: num("dlCv"),
+        gsol: num("dlGs"), phi: phi, Ka: Math.pow(Math.tan((45 - phi / 2) * Math.PI / 180), 2), K0: 1 - Math.sin(phi * Math.PI / 180), qsurch: num("dlQs"), kv: num("dlKv"), sadm: num("dlSa"), grem: 20,
+        systems: { A: document.getElementById("dlSA").checked, Bc1: document.getElementById("dlSBc").checked, Bc2: document.getElementById("dlSBc").checked, Bt: document.getElementById("dlSBt").checked, Br: document.getElementById("dlSBr").checked, Mc: document.getElementById("dlSMc").checked } };
+      inp.Ka = Math.round(inp.Ka * 100) / 100; inp.K0 = Math.round(inp.K0 * 100) / 100;
+      var bad = [inp.ouv, inp.hlib, inp.ed, inp.er, inp.ep, inp.lcorps, inp.lroul, inp.fc, inp.cover, inp.gsol, inp.kv, inp.sadm].some(function (v) { return !(v > 0); }) ||
+        (nc0 > 1 && !(inp.eref > 0)) || !(phi > 10 && phi < 50) || inp.ouv > 8 || inp.hlib > 6 || inp.ed > 1 || inp.er > 1 || inp.hremb > 10 || !(inp.qsurch >= 0);
+      if (bad) return toast(t("invalid"));
+      var btn = document.getElementById("dlGo"), box = document.getElementById("dlRes"); btn.disabled = true;
+      box.innerHTML = '<p class="small">⏳ ' + esc(t("dl_computing")) + "</p>"; box.classList.add("show");
+      setTimeout(function () {
+        try {
+          var r = window.SMDalot.compute(inp), c = r.coefs;
+          var rows = [[t("dl_class"), c.cls + " — " + c.nv + " × " + fmt(c.v, 2) + " m (a2 = " + fmt(c.a2, 3) + ", bc = " + fmt(c.bc, 2) + ")"],
+            [t("dl_delta"), "Bc " + fmt(c.delta.Bc, 3) + " · Bt " + fmt(c.delta.Bt, 3) + " · Br " + fmt(c.delta.Br, 3) + " · Mc120 " + fmt(c.delta.Mc, 3)]];
+          r.sections.forEach(function (s) {
+            rows.push([dlSecName(s), fmt(Math.abs(s.Mels), 1) + " / " + fmt(Math.abs(s.Mel), 1) + " kN·m → " + dlBars(s.bars) + (s.ok ? " ✅" : " ❌")]);
+          });
+          r.shear.forEach(function (s) { rows.push(["τu " + t("dl_el_" + s.elem), fmt(s.tau, 2) + " ≤ " + fmt(s.lim, 2) + " MPa" + (s.ok ? " ✅" : " ❌")]); });
+          if (r.refend) rows.push([t("dl_refend") + " Nu", fmt(r.refend.N.ELU, 0) + " ≤ " + fmt(r.refend.Nlim, 0) + " kN/m" + (r.refend.ok ? " ✅" : " ❌")]);
+          rows.push([t("dl_soilp"), fmt(r.soil.ELS, 0) + " kPa (ELS) ≤ " + fmt(r.soil.adm, 0) + " kPa" + (r.soil.ok ? " ✅" : " ⚠️")]);
+          rows.push([t("pv_verdict"), r.ok ? t("pv_ok") + " ✅" : t("pv_nok") + " ❌"]);
+          var ep = dlEpures(r), rf = dlDraw(inp, r);
+          var html = '<p class="small">' + esc(t("dl_res_head")) + "</p>" + resultTable(rows) + ep + rf + noteButton(noteDalot(inp, r, { ep: ep, rf: rf }));
+          showResult("dlRes", html);
+        } catch (e) { console.error(e); toast(t("invalid")); }
+        finally { btn.disabled = false; }
+      }, 30);
     };
 
     // ----- Chaussée -----
