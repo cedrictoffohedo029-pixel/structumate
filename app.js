@@ -191,6 +191,7 @@
       case "admin": return { tab: "/admin", render: viewAdmin };
       case "privacy": return { tab: "", render: viewLegal("privacy") };
       case "terms": return { tab: "", render: viewLegal("terms") };
+      case "get-pi": return { tab: "/services", render: viewGetPi };
       default: return { tab: "/", render: viewHome };
     }
   }
@@ -2006,10 +2007,29 @@
   }
 
   // ----- Services -----
+  function viewGetPi(el) {
+    var steps = t("getpi_steps");
+    el.innerHTML =
+      '<p><a href="#/services">← ' + esc(t("nav_services")) + "</a></p>" +
+      "<h1>" + esc(t("getpi_title")) + "</h1>" +
+      '<p class="lead">' + esc(t("getpi_lead")) + "</p>" +
+      '<div class="grid">' +
+      steps.map(function (s) {
+        return '<div class="card"><div class="icon">' + s.icon + "</div><h3>" + esc(s.t) + "</h3><p>" + esc(s.d) + "</p>" +
+          (s.l ? "<ul>" + s.l.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul>" : "") + "</div>";
+      }).join("") +
+      "</div>" +
+      '<div class="card" style="margin-top:14px"><h3>💳 ' + esc(t("getpi_sched_t")) + "</h3><p>" + esc(t("getpi_sched_d")) + "</p>" +
+      resultTable(t("getpi_sched_rows")).replace("<table>", '<table class="plain">') + "</div>" +
+      '<div class="notice" style="margin-top:14px">🔐 ' + esc(t("getpi_safety")) + "</div>" +
+      '<p style="margin-top:14px"><a class="btn-primary" style="display:inline-block;text-decoration:none" href="#/services">' + esc(t("hero_cta_services")) + "</a></p>";
+  }
+
   function viewServices(el) {
     el.innerHTML =
       "<h1>" + esc(t("services_title")) + "</h1>" +
       '<p class="lead">' + esc(t("services_lead")) + "</p>" +
+      '<div class="notice pay-info">💳 ' + esc(t("pay_info")) + ' <a href="#/get-pi">' + esc(t("getpi_link")) + " →</a></div>" +
       '<div class="grid">' +
       SERVICES.map(function (s) {
         var items = t("s_" + s.id + "_l");
@@ -2212,7 +2232,7 @@
 
   // ----- Paiement Pi -----
   function pay(req, kind) {
-    var amount = kind === "deposit" ? req.deposit_amount : req.balance_amount;
+    var amount = kind === "deposit" ? req.deposit_amount : (kind === "milestone" ? req.milestone_amount : req.balance_amount);
     if (!(amount > 0)) return;
     return new Promise(function (resolve) {
       try {
@@ -2274,16 +2294,22 @@
       html += '<div class="card" style="margin-top:14px"><h3>💳 ' + esc(t("d_quote")) + "</h3>" +
         resultTable([
           [t("d_total"), fmt(r.quote_amount) + " π"],
-          [t("d_deposit", { p: r.deposit_pct }), fmt(r.deposit_amount) + " π"],
-          [t("d_balance"), fmt(r.balance_amount) + " π"]
-        ]).replace("<table>", '<table class="plain">') +
+          [t("d_deposit", { p: r.deposit_pct }), fmt(r.deposit_amount) + " π"]
+        ].concat(r.milestone_pct > 0 ? [[t("d_milestone", { p: r.milestone_pct }), fmt(r.milestone_amount) + " π"]] : [])
+         .concat([[t("d_balance", { p: 100 - r.deposit_pct - (r.milestone_pct || 0) }), fmt(r.balance_amount) + " π"]])).replace("<table>", '<table class="plain">') +
         (r.quote_note ? '<p class="pre">' + esc(r.quote_note) + "</p>" : "");
+      if (d.isOwner && ["quoted", "milestone_due", "delivered"].indexOf(r.status) !== -1) {
+        html += '<p class="small">' + esc(t("getpi_hint")) + ' <a href="#/get-pi">' + esc(t("getpi_link")) + "</a></p>";
+      }
       var payOk = !user || user.paymentsEnabled !== false;
-      if (!payOk && d.isOwner && (r.status === "quoted" || r.status === "delivered")) {
+      if (!payOk && d.isOwner && ["quoted", "milestone_due", "delivered"].indexOf(r.status) !== -1) {
         html += '<div class="notice">⏳ ' + esc(t("pay_soon")) + "</div>";
       }
       if (payOk && d.isOwner && r.status === "quoted") {
         html += '<button class="btn-primary" type="button" data-pay="deposit">' + esc(t("pay_deposit", { a: fmt(r.deposit_amount) })) + "</button>";
+      }
+      if (payOk && d.isOwner && r.status === "milestone_due") {
+        html += '<button class="btn-primary" type="button" data-pay="milestone">' + esc(t("pay_milestone", { a: fmt(r.milestone_amount) })) + "</button>";
       }
       if (payOk && d.isOwner && r.status === "delivered") {
         html += '<button class="btn-primary" type="button" data-pay="balance">' + esc(t("pay_balance", { a: fmt(r.balance_amount) })) + "</button>";
@@ -2298,7 +2324,7 @@
           return '<li><a href="#" data-dl="' + esc(f.id) + '">' + esc(f.name) + "</a> <span class=\"small\">(" + esc(fileSize(f.size)) + ")</span></li>";
         }).join("") + "</ul>"
       : '<p class="small">' + esc(t("d_no_files")) + "</p>";
-    if (d.isOwner && ["new", "quoted", "deposit_paid"].indexOf(r.status) !== -1) {
+    if (d.isOwner && ["new", "quoted", "deposit_paid", "milestone_due", "milestone_paid"].indexOf(r.status) !== -1) {
       html += '<label for="addFiles">' + esc(t("f_add_files")) + '<input id="addFiles" type="file" multiple></label>' +
         '<button class="btn-secondary small" type="button" id="addGo">' + esc(t("upload")) + '</button> <span class="small" id="addStatus"></span>';
     }
@@ -2343,16 +2369,24 @@
         html += '<div class="form-row">' +
           '<label for="qAmount">' + esc(t("f_quote_amount")) + '<input id="qAmount" type="number" min="0" step="0.01" inputmode="decimal" value="' + esc(r.quote_amount || "") + '"></label>' +
           '<label for="qPct">' + esc(t("f_deposit_pct")) + '<input id="qPct" type="number" min="10" max="100" step="5" value="' + esc(r.deposit_pct) + '"></label>' +
+          '<label for="qMil">' + esc(t("f_milestone_pct")) + '<input id="qMil" type="number" min="0" max="80" step="5" value="' + esc(r.milestone_pct || 0) + '"></label>' +
           "</div>" +
+          '<p class="small">' + esc(t("f_schedule_hint")) + "</p>" +
           '<label for="qNote">' + esc(t("f_quote_note")) + '<textarea id="qNote" rows="4" maxlength="3000">' + esc(r.quote_note || "") + "</textarea></label>" +
           '<button class="btn-primary small" type="button" id="qGo">' + esc(t("adm_send_quote")) + "</button> " +
           '<button class="btn-secondary small" type="button" id="cGo2">' + esc(t("adm_cancel")) + "</button>";
       }
-      if (["deposit_paid", "delivered"].indexOf(r.status) !== -1) {
+      if (["deposit_paid", "milestone_due", "milestone_paid", "delivered"].indexOf(r.status) !== -1) {
         html += '<label for="dlvFiles">' + esc(t("f_deliverables")) + '<input id="dlvFiles" type="file" multiple></label>' +
           '<button class="btn-secondary small" type="button" id="dlvGo">' + esc(t("upload")) + '</button> <span class="small" id="dlvStatus"></span>';
       }
-      if (r.status === "deposit_paid") {
+      if (r.status === "deposit_paid" && r.milestone_pct > 0) {
+        html += '<p><button class="btn-primary small" type="button" id="milGo">' + esc(t("adm_request_milestone", { a: fmt(r.milestone_amount) })) + "</button></p>";
+      }
+      if (r.status === "milestone_due") {
+        html += '<p class="small">⏳ ' + esc(t("adm_wait_milestone")) + "</p>";
+      }
+      if ((r.status === "deposit_paid" && !(r.milestone_pct > 0)) || r.status === "milestone_paid") {
         html += '<p><button class="btn-primary small" type="button" id="markGo">' + esc(t("adm_mark_delivered")) + "</button></p>";
       }
       if (["completed", "cancelled"].indexOf(r.status) !== -1) {
@@ -2401,9 +2435,11 @@
     if (qGo) qGo.onclick = function () {
       var amount = Number(String(box.querySelector("#qAmount").value).replace(",", "."));
       var pct = Number(box.querySelector("#qPct").value);
+      var mil = Number(box.querySelector("#qMil").value) || 0;
       if (!(amount > 0)) return toast(t("err_invalid_amount"));
+      if (mil < 0 || mil > 80 || pct + mil > 100) return toast(t("err_invalid_pct"));
       qGo.disabled = true;
-      api("adminQuote", { id: r.id, amount: amount, depositPct: pct, note: box.querySelector("#qNote").value })
+      api("adminQuote", { id: r.id, amount: amount, depositPct: pct, milestonePct: mil, note: box.querySelector("#qNote").value })
         .then(function () { toast(t("adm_quote_sent")); render(); })
         .catch(apiError)
         .finally(function () { qGo.disabled = false; });
@@ -2412,6 +2448,14 @@
     if (cGo) cGo.onclick = function () {
       if (!window.confirm || !window.confirm(t("adm_cancel_confirm"))) return;
       api("adminCancel", { id: r.id }).then(function () { render(); }).catch(apiError);
+    };
+    var milGo = box.querySelector("#milGo");
+    if (milGo) milGo.onclick = function () {
+      milGo.disabled = true;
+      api("adminMilestone", { id: r.id })
+        .then(function () { toast(t("adm_milestone_sent")); render(); })
+        .catch(apiError)
+        .finally(function () { milGo.disabled = false; });
     };
     var mGo = box.querySelector("#markGo");
     if (mGo) mGo.onclick = function () {
@@ -2437,7 +2481,7 @@
     Promise.all([api("adminList"), api("adminPartners")]).then(function (res) {
       var list = res[0];
       var partners = res[1];
-      var statuses = ["all", "new", "quoted", "deposit_paid", "delivered", "completed", "cancelled"];
+      var statuses = ["all", "new", "quoted", "deposit_paid", "milestone_due", "milestone_paid", "delivered", "completed", "cancelled"];
       box.innerHTML =
         '<label for="aFilter">' + esc(t("adm_filter")) + '<select id="aFilter">' +
         statuses.map(function (s) {

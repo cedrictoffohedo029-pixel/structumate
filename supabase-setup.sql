@@ -9,10 +9,11 @@ create table if not exists public.requests (
   description text not null,
   location text,
   status text not null default 'new'
-    check (status in ('new','quoted','deposit_paid','delivered','completed','cancelled')),
+    check (status in ('new','quoted','deposit_paid','milestone_due','milestone_paid','delivered','completed','cancelled')),
   quote_amount numeric(20,7),
   quote_note text,
   deposit_pct int not null default 30 check (deposit_pct between 10 and 100),
+  milestone_pct int not null default 0,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -33,7 +34,7 @@ create table if not exists public.payments (
   id uuid primary key default gen_random_uuid(),
   request_id uuid not null references public.requests(id) on delete cascade,
   user_uid text not null,
-  kind text not null check (kind in ('deposit','balance')),
+  kind text not null check (kind in ('deposit','milestone','balance')),
   pi_payment_id text not null unique,
   amount numeric(20,7) not null,
   txid text,

@@ -210,6 +210,8 @@ textarea { resize: vertical; font-family: inherit; }
 .badge.st-new { background: #e8eef5; color: var(--navy); }
 .badge.st-quoted { background: #fff3d6; color: #7a4b00; }
 .badge.st-deposit_paid { background: #e0f2fe; color: #075985; }
+.badge.st-milestone_due { background: #fff3d6; color: #7a4b00; }
+.badge.st-milestone_paid { background: #e0f2fe; color: #075985; }
 .badge.st-delivered { background: #ede9fe; color: #5b21b6; }
 .badge.st-completed { background: #dcfce7; color: #166534; }
 .badge.st-cancelled { background: #f1f5f9; color: #64748b; }
@@ -304,3 +306,7 @@ body.nc-open-body { overflow: hidden; }
   .nc-fields td:empty::before { content: ""; }
   @page { size: A4; margin: 14mm; }
 }
+
+/* v2.7: payment info */
+.notice.pay-info { margin-bottom: 16px; }
+.notice.pay-info a { font-weight: 700; white-space: nowrap; }
