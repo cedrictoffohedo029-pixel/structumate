@@ -1412,7 +1412,7 @@ function dalotCompute(inp) {
 window.SMDalot = { compute: dalotCompute, coefs: f61Coefs, sigmaSlim: sigmaSlim, barArea: dalBarArea };
 })();
 
-// ===== Ponts à poutres BA : tablier =====
+// ===== Ponts à poutres BA : tablier et pile =====
 (function () {
 // ===== Pont à poutres BA : tablier (répartition transversale harmonique type Guyon-Massonnet, Fascicule 61, BAEL) =====
 // unités : t, m (sorties converties en kN si besoin)
@@ -1551,7 +1551,7 @@ function brDeck(inp) {
     r.Mmid = { ELS: r.env.ELS.M[14], ELU: r.env.ELU.M[14] }; r.V0 = { ELS: r.env.ELS.V[0], ELU: r.env.ELU.V[0] };
     res.push(r);
   }
-  return { T: T, xs: xs, girders: res, cls: cls, nv: nv, v: v, a2: a2, lc0: lc0, lc1: lc1, Gdeck: Gdeck, Al: 0.23 + 36 / (L + 12), long: { Bc: Lbc, Bt: Lbt, Br: Lbr, Mc: Lmc }, wg: wg, qrev: qrev, S1bc: S1bc };
+  return { a1: a1, bcF: bcF, bt: bt, delta: delta, T: T, xs: xs, girders: res, cls: cls, nv: nv, v: v, a2: a2, lc0: lc0, lc1: lc1, Gdeck: Gdeck, Al: 0.23 + 36 / (L + 12), long: { Bc: Lbc, Bt: Lbt, Br: Lbr, Mc: Lmc }, wg: wg, qrev: qrev, S1bc: S1bc };
 }
 
 // ---------- BAEL : poutre en T ----------
@@ -1672,5 +1672,279 @@ function brCompute(inp) {
   return { D: D, gov: gi, beam: beam, slab: slab, ok: beam.ok !== false && slab.ok };
 }
 
-window.SMBridge = { compute: brCompute, sigmaLim: brSigmaLim, barA: brBarA };
+// ===================== PILE : chevêtre, fûts, semelle =====================
+// unités : t, m ; contraintes MPa (1 t = 9,81e-3 MN)
+var PG = 9.81e-3;
+function frSolve(nodes, elems, fixed, loadsList) {
+  // nodes [{x,y}], elems [{i,j,EA,EI}], fixed: array of [node, dof], loadsList: array of nodal load arrays (length 3*nn)
+  var nn = nodes.length, N = 3 * nn, K = []; for (var a = 0; a < N; a++) K.push(new Float64Array(N));
+  elems.forEach(function (e) {
+    var p = nodes[e.i], q = nodes[e.j], dx = q.x - p.x, dy = q.y - p.y, L = Math.hypot(dx, dy), c = dx / L, s = dy / L;
+    var k1 = e.EA / L, k2 = 12 * e.EI / (L * L * L), k3 = 6 * e.EI / (L * L), k4 = 4 * e.EI / L, k5 = 2 * e.EI / L;
+    var kl = [[k1, 0, 0, -k1, 0, 0], [0, k2, k3, 0, -k2, k3], [0, k3, k4, 0, -k3, k5], [-k1, 0, 0, k1, 0, 0], [0, -k2, -k3, 0, k2, -k3], [0, k3, k5, 0, -k3, k4]];
+    var T = [[c, s, 0, 0, 0, 0], [-s, c, 0, 0, 0, 0], [0, 0, 1, 0, 0, 0], [0, 0, 0, c, s, 0], [0, 0, 0, -s, c, 0], [0, 0, 0, 0, 0, 1]];
+    e.L = L; e.kl = kl; e.T = T;
+    var dofs = [3 * e.i, 3 * e.i + 1, 3 * e.i + 2, 3 * e.j, 3 * e.j + 1, 3 * e.j + 2];
+    for (var r = 0; r < 6; r++) for (var cc = 0; cc < 6; cc++) { var v = 0; for (var m = 0; m < 6; m++) for (var n2 = 0; n2 < 6; n2++) v += T[m][r] * kl[m][n2] * T[n2][cc]; K[dofs[r]][dofs[cc]] += v; }
+    e.dofs = dofs;
+  });
+  var isF = new Uint8Array(N); fixed.forEach(function (f) { isF[3 * f[0] + f[1]] = 1; });
+  var free = []; for (a = 0; a < N; a++) if (!isF[a]) free.push(a);
+  var nf = free.length, A = []; for (a = 0; a < nf; a++) { A.push(new Float64Array(nf)); for (var b = 0; b < nf; b++) A[a][b] = K[free[a]][free[b]]; }
+  // Cholesky
+  for (var j = 0; j < nf; j++) { var sum = A[j][j]; for (var k = 0; k < j; k++) sum -= A[j][k] * A[j][k]; A[j][j] = Math.sqrt(sum); for (var i = j + 1; i < nf; i++) { var s2 = A[i][j]; for (k = 0; k < j; k++) s2 -= A[i][k] * A[j][k]; A[i][j] = s2 / A[j][j]; } }
+  return loadsList.map(function (F) {
+    var y = new Float64Array(nf); for (var i = 0; i < nf; i++) { var s = F[free[i]] || 0; for (var k = 0; k < i; k++) s -= A[i][k] * y[k]; y[i] = s / A[i][i]; }
+    var x = new Float64Array(nf); for (i = nf - 1; i >= 0; i--) { s = y[i]; for (k = i + 1; k < nf; k++) s -= A[k][i] * x[k]; x[i] = s / A[i][i]; }
+    var u = new Float64Array(N); free.forEach(function (d, i) { u[d] = x[i]; });
+    var ef = elems.map(function (e) { var ug = e.dofs.map(function (d) { return u[d]; }), ul = e.T.map(function (row) { return row.reduce(function (s, v, m) { return s + v * ug[m]; }, 0); }); return e.kl.map(function (row) { return row.reduce(function (s, v, m) { return s + v * ul[m]; }, 0); }); });
+    return { u: u, f: ef };
+  });
+}
+function brLever(ys, y) { // part de chaque poutre pour une charge unitaire en y (hourdis isostatique entre poutres)
+  var n = ys.length, P = new Float64Array(n);
+  if (y <= ys[0]) { var e = ys[1] - ys[0], t = (ys[0] - y) / e; P[0] = 1 + t; P[1] = -t; return P; }
+  if (y >= ys[n - 1]) { e = ys[n - 1] - ys[n - 2]; t = (y - ys[n - 1]) / e; P[n - 1] = 1 + t; P[n - 2] = -t; return P; }
+  for (var i = 0; i < n - 1; i++) if (y <= ys[i + 1]) { var w = (y - ys[i]) / (ys[i + 1] - ys[i]); P[i] = 1 - w; P[i + 1] = w; return P; }
+  return P;
+}
+// ---- section circulaire : interaction N-M (parabole-rectangle, aciers élasto-plastiques) ----
+function brCircNM(D, nb, phi, rs, fck, fyk, NEd) {
+  var fcd = 0.85 * fck / 1.5, fyd = fyk / 1.15, Es = 200000, R = D / 2, As1 = brBarA(phi) * 1e-4, ns = 80;
+  var bars = []; for (var k = 0; k < nb; k++) { var a = 2 * Math.PI * k / nb; bars.push(R - rs * Math.cos(a)); } // profondeur depuis la fibre comprimée
+  function eps(x, y) { if (x <= D) return 0.0035 * (x - y) / x; return 0.002 * (x - y) / (x - 3 * D / 7); }
+  function sig(e) { if (e <= 0) return 0; if (e >= 0.002) return fcd; var r = e / 0.002; return fcd * (2 * r - r * r); }
+  function NM(x) {
+    var N = 0, M = 0, dy = D / ns;
+    for (var i = 0; i < ns; i++) { var y = (i + 0.5) * dy, w = 2 * Math.sqrt(Math.max(0, R * R - (y - R) * (y - R))), sc = sig(eps(x, y)); N += sc * w * dy; M += sc * w * dy * (R - y); }
+    bars.forEach(function (y) { var e = eps(x, y), ss = Math.max(-fyd, Math.min(fyd, Es * e)), sc2 = e > 0 ? sig(e) : 0; N += (ss - sc2) * As1; M += (ss - sc2) * As1 * (R - y); });
+    return { N: N, M: M };
+  }
+  var lo = 0.01 * D, hi = 20 * D, Nmax = NM(1e3 * D).N;
+  if (NEd >= Nmax) return { MRd: 0, Nmax: Nmax };
+  for (var it = 0; it < 60; it++) { var mid = (lo + hi) / 2; if (NM(mid).N > NEd) hi = mid; else lo = mid; }
+  var r = NM((lo + hi) / 2); return { MRd: r.M, x: (lo + hi) / 2, Nmax: Nmax };
+}
+function brRectDesign(Mu, Ms, b, h, cover, fc, fe, ssL, phis) { // Mu, Ms en t.m ; renvoie barres
+  var fbu = 0.85 * fc / 1.5, fsu = fe / 1.15, ft = 0.6 + 0.06 * fc, best = null;
+  (phis || [20, 25, 32]).some(function (phi) {
+    var d = h - cover - 0.012 - phi / 2000, mu = Math.max(0, Mu) * PG / (b * d * d * fbu); if (mu > 0.372) return false;
+    var al = 1.25 * (1 - Math.sqrt(1 - 2 * mu)), Au = Math.max(0, Mu) * PG / (d * (1 - 0.4 * al) * fsu), Amin = 0.23 * b * d * ft / fe;
+    var nmin = Math.max(2, Math.ceil((b - 2 * cover) / 0.25) + 1);
+    for (var n = nmin; n <= 40; n++) { var A = n * brBarA(phi) * 1e-4; if (A < Au || A < Amin) continue; var s = brElsT(Math.max(0, Ms) * PG, A, b, b, h, d); if (s.ss > ssL || s.sbc > 0.6 * fc) continue; if ((b - 2 * cover) / (n - 1) < Math.max(phi / 1000, 0.025) + phi / 1000) break; best = { phi: phi, n: n, A: A, d: d, Au: Au, Amin: Amin, mu: mu, ss: s.ss, sbc: s.sbc }; return true; }
+    return false;
+  });
+  return best;
+}
+function brSlabBars(Areq, Amin, Ms, h, d, fc, ssL, phis, sps) { // cm2/m
+  var best = null;
+  (phis || [12, 14, 16, 20, 25]).some(function (phi) { return (sps || [0.20, 0.15]).some(function (e) { var A = brBarA(phi) / e; if (A < Areq || A < Amin) return false; if (Ms > 0) { var s = brElsT(Ms * PG, A * 1e-4, 1, 1, h, d); if (s.ss > ssL || s.sbc > 0.6 * fc) return false; best = { phi: phi, e: e, A: A, ss: s.ss }; return true; } best = { phi: phi, e: e, A: A }; return true; }); });
+  return best;
+}
+
+function brPile(inp, D) {
+  // inp : deck inputs + pile : nc, Dc (diamètre fût), ec (entraxe fûts), Hc (hauteur visible fût), hb (appareils+bossages), Lch, bch, hch,
+  //       Bs (semelle, sens long.), Ls (semelle, sens transv.), hs, qels, qelu (MPa), tand, Hfr (t), wv (kPa), cov (m), phief
+  var L = inp.L, ys = D.T.girderY, n = ys.length, off = (inp.Lch - inp.B) / 2;
+  var fc = inp.fc, fe = inp.fe, ft = 0.6 + 0.06 * fc, ssL = brSigmaLim(fe, ft, inp.fiss), Ec = 11000 * Math.pow(fc, 1 / 3) * 100; // t/m2 (≈ MPa*100)
+  // ---- maillage du portique ----
+  var xc = []; for (var c = 0; c < inp.nc; c++) xc.push(inp.Lch / 2 + (c - (inp.nc - 1) / 2) * inp.ec);
+  var gx = ys.map(function (y) { return y + off; });
+  var pts = [0, inp.Lch].concat(xc, gx); for (var t = 0; t <= inp.Lch + 1e-9; t += 0.1) pts.push(Math.round(t * 1000) / 1000);
+  pts.sort(function (a, b) { return a - b; }); var xsC = []; pts.forEach(function (p) { if (!xsC.length || p - xsC[xsC.length - 1] > 1e-4) xsC.push(p); });
+  var Hcol = inp.Hc + inp.hch / 2, nodes = xsC.map(function (x) { return { x: x, y: Hcol }; });
+  var nC = nodes.length, Ab = inp.bch * inp.hch, Ib = inp.bch * Math.pow(inp.hch, 3) / 12, Acol = Math.PI * inp.Dc * inp.Dc / 4, Icol = Math.PI * Math.pow(inp.Dc, 4) / 64;
+  var elems = []; for (var k = 0; k < nC - 1; k++) elems.push({ i: k, j: k + 1, EA: Ec * Ab, EI: Ec * Ib, beam: true });
+  var colTop = xc.map(function (x) { var b = 0; xsC.forEach(function (p, k) { if (Math.abs(p - x) < 1e-4) b = k; }); return b; });
+  var colBase = [], colMid = [], fixed = [];
+  xc.forEach(function (x, c) {
+    var bI = nodes.length; nodes.push({ x: x, y: 0 }); var mI = nodes.length; nodes.push({ x: x, y: inp.Hc / 2 });
+    colBase.push(bI); colMid.push(mI); fixed.push([bI, 0], [bI, 1], [bI, 2]);
+    elems.push({ i: bI, j: mI, EA: Ec * Acol, EI: Ec * Icol, col: c, part: 0 }, { i: mI, j: colTop[c], EA: Ec * Acol, EI: Ec * Icol, col: c, part: 1 });
+  });
+  var NN = 3 * nodes.length, gNode = gx.map(function (x) { var b = 0; xsC.forEach(function (p, k) { if (Math.abs(p - x) < 1e-4) b = k; }); return b; });
+  function zero() { return new Float64Array(NN); }
+  var cases = [];
+  for (var g = 0; g < n; g++) { var F = zero(); F[3 * gNode[g] + 1] = -1; cases.push(F); } // charge unitaire descendante sur poutre g
+  // permanentes : réactions des poutres (2 demi-travées) + poids du chevêtre
+  var RG = D.girders.map(function (q) { return q.g * L; }), wch = 2.5 * Ab;
+  var FG = zero(); RG.forEach(function (R, g) { FG[3 * gNode[g] + 1] -= R; });
+  for (k = 0; k < nC - 1; k++) { var lk = xsC[k + 1] - xsC[k]; FG[3 * k + 1] -= wch * lk / 2; FG[3 * (k + 1) + 1] -= wch * lk / 2; }
+  cases.push(FG);
+  // vent transversal : tablier (hauteur exposée h + revêtement + 0,50 m), chevêtre, fûts
+  var w = inp.wv / 9.81, hexp = inp.h + inp.erev + 0.5, Fdeck = w * hexp * L, Fch = w * inp.hch * inp.bch, Fcolq = w * inp.Dc * inp.Hc;
+  var FW = zero(); FW[3 * 0] += Fdeck + Fch; // force appliquée au niveau du chevêtre
+  colMid.forEach(function (m) { FW[3 * m] += Fcolq / 2; }); colTop.forEach(function (m) { FW[3 * m] += Fcolq / 4; });
+  cases.push(FW);
+  var sol = frSolve(nodes, elems, fixed, cases);
+  // effets : moments et efforts tranchants du chevêtre aux nœuds, N et M des fûts
+  function effects(s) {
+    var M = new Float64Array(nC), Vl = new Float64Array(nC), Vr = new Float64Array(nC);
+    for (var k = 0; k < nC - 1; k++) { var f = s.f[k]; M[k] = -f[2]; M[k + 1] = f[5]; Vr[k] = f[1]; Vl[k + 1] = -f[4]; }
+    var col = xc.map(function (_, c) { var f0 = s.f[nC - 1 + 2 * c], f1 = s.f[nC - 1 + 2 * c + 1]; return { Ntop: -f1[3], Nbase: f0[0], Mbase: -f0[2], Mtop: f1[5], V: Math.abs(f0[1]) }; });
+    return { M: M, Vl: Vl, Vr: Vr, col: col };
+  }
+  var U = sol.slice(0, n).map(effects), EG = effects(sol[n]), EW = effects(sol[n + 1]);
+  // vecteur d'effets à plat
+  function flat(E) { var a = [].concat(Array.from(E.M), Array.from(E.Vl), Array.from(E.Vr)); E.col.forEach(function (c) { a.push(c.Ntop, c.Nbase, c.Mtop, c.Mbase); }); return a; }
+  var Uf = U.map(flat), nE = Uf[0].length, Gf = flat(EG), Wf = flat(EW);
+  // ---- charges d'exploitation : réaction longitudinale par ligne de charge (lignes d'influence de la réaction sur pile, 2 travées) ----
+  function ilR(x) { return x < -L || x > L ? 0 : 1 - Math.abs(x) / L; }
+  function convoyR(axles, len, nmax) { var best = 0; for (var nt = 1; nt <= nmax; nt++) { var ax = []; for (var t = 0; t < nt; t++) axles.forEach(function (a) { ax.push({ x: t * len + a.x, P: a.P }); }); var ext = ax[ax.length - 1].x; for (var s = -ext - L; s <= L + 0.01; s += 0.05) { var R = 0; ax.forEach(function (a) { R += a.P * ilR(s + a.x); }); best = Math.max(best, R); } } return best; }
+  var RBc = convoyR([{ x: 0, P: 6 }, { x: 4.5, P: 12 }, { x: 6, P: 12 }], 10.5, 2), RBt = convoyR([{ x: 0, P: 16 }, { x: 1.35, P: 16 }], 1e3, 1);
+  var RMc = 110 * (1 - 6.10 / (4 * L)), Al2 = 0.23 + 36 / (2 * L + 12);
+  var lc0 = D.lc0 + off, lc1 = D.lc1 + off, nv = D.nv, v = D.v;
+  var dBc = function (nf) { return D.delta(D.S1bc * nf * D.bcF(nf)); }, dBt = function (nf) { return D.delta(32 * nf * D.bt); }, dMc = D.delta(110);
+  // placements -> vecteurs de charges poutres
+  function loadsAt(list) { var P = new Float64Array(n); list.forEach(function (l) { var p = brLever(ys, l.y - off); for (var g = 0; g < n; g++) P[g] += l.P * p[g]; }); return P; }
+  var pl = { A: [], Bc: [], Bt: [], Mc: [], trG: null, trD: null };
+  for (var kk = 1; kk <= nv; kk++) for (var s0 = 0; s0 + kk <= nv; s0++) { var q = D.a1(kk) * D.a2 * Al2 * L, list = []; for (var z = 0; z < 20; z++) list.push({ y: lc0 + s0 * v + (z + 0.5) * kk * v / 20, P: q * kk * v / 20 }); pl.A.push({ P: loadsAt(list), tag: kk + (kk > 1 ? " voies" : " voie") }); }
+  for (var nf = 1; nf <= Math.min(nv, 2); nf++) {
+    for (var s = lc0; s + 2.5 * nf <= lc1 + 1e-9; s += 0.1) { list = []; for (var f = 0; f < nf; f++) { list.push({ y: s + f * 2.5 + 0.25, P: RBc / 2 * D.bcF(nf) * dBc(nf) }, { y: s + f * 2.5 + 2.25, P: RBc / 2 * D.bcF(nf) * dBc(nf) }); } pl.Bc.push({ P: loadsAt(list), nf: nf, s: s }); }
+    for (s = lc0; s + 3 * nf <= lc1 + 1e-9; s += 0.1) { list = []; for (f = 0; f < nf; f++) { list.push({ y: s + f * 3 + 0.5, P: RBt / 2 * D.bt * dBt(nf) }, { y: s + f * 3 + 2.5, P: RBt / 2 * D.bt * dBt(nf) }); } pl.Bt.push({ P: loadsAt(list), nf: nf, s: s }); }
+  }
+  for (s = lc0; s + 4.30 <= lc1 + 1e-9; s += 0.1) { list = []; [0, 3.3].forEach(function (o) { for (var z = 0; z < 4; z++) list.push({ y: s + o + (z + 0.5) * 0.25, P: RMc * dMc / 8 }); }); pl.Mc.push({ P: loadsAt(list), s: s }); }
+  var qtrL = inp.qtr * L; // t/m de largeur de trottoir (2 demi-travées)
+  pl.trG = loadsAt([{ y: off + inp.tg / 2, P: qtrL * inp.tg }]); pl.trD = loadsAt([{ y: off + inp.B - inp.td / 2, P: qtrL * inp.td }]);
+  function eff(P) { var a = new Float64Array(nE); for (var g = 0; g < n; g++) if (P[g]) { var u = Uf[g]; for (var e = 0; e < nE; e++) a[e] += P[g] * u[e]; } return a; }
+  function env(arr) { var mx = new Float64Array(nE).fill(-1e9), mn = new Float64Array(nE).fill(1e9); arr.forEach(function (p) { var a = eff(p.P); for (var e = 0; e < nE; e++) { if (a[e] > mx[e]) mx[e] = a[e]; if (a[e] < mn[e]) mn[e] = a[e]; } }); return { mx: mx, mn: mn }; }
+  var EA_ = env(pl.A), EBc = env(pl.Bc), EBt = env(pl.Bt), EMc = env(pl.Mc), TL = eff(pl.trG), TR = eff(pl.trD);
+  var civ = { mx: new Float64Array(nE), mn: new Float64Array(nE) };
+  for (var e = 0; e < nE; e++) { var t1 = Math.max(0, TL[e]) + Math.max(0, TR[e]), t2 = Math.min(0, TL[e]) + Math.min(0, TR[e]); civ.mx[e] = Math.max(EA_.mx[e], EBc.mx[e], EBt.mx[e], 0) + t1; civ.mn[e] = Math.min(EA_.mn[e], EBc.mn[e], EBt.mn[e], 0) + t2; }
+  var mcE = { mx: EMc.mx.map(function (v) { return Math.max(0, v); }), mn: EMc.mn.map(function (v) { return Math.min(0, v); }) };
+  var gq = 1.605;
+  function comb(st) {
+    var mx = new Float64Array(nE), mn = new Float64Array(nE);
+    for (var e = 0; e < nE; e++) {
+      var G = Gf[e], Gmx = st === "ELU" ? Math.max(1.35 * G, G) : G, Gmn = st === "ELU" ? Math.min(1.35 * G, G) : G;
+      var qc = st === "ELU" ? gq : 1.2, qm = st === "ELU" ? 1.35 : 1.0, qw = st === "ELU" ? 1.5 : 1.0;
+      mx[e] = Math.max(Gmx + qc * civ.mx[e], Gmx + qm * mcE.mx[e], Gmx + qw * Math.abs(Wf[e]));
+      mn[e] = Math.min(Gmn + qc * civ.mn[e], Gmn + qm * mcE.mn[e], Gmn - qw * Math.abs(Wf[e]));
+    }
+    return { mx: mx, mn: mn };
+  }
+  var CE = { ELS: comb("ELS"), ELU: comb("ELU") };
+  function sl(a, from, len) { return Array.from(a.slice(from, from + len)); }
+  var ch = { xs: xsC, xc: xc, gx: gx };
+  ["ELS", "ELU"].forEach(function (st) { ch[st] = { Mmx: sl(CE[st].mx, 0, nC), Mmn: sl(CE[st].mn, 0, nC), Vlmx: sl(CE[st].mx, nC, nC), Vlmn: sl(CE[st].mn, nC, nC), Vrmx: sl(CE[st].mx, 2 * nC, nC), Vrmn: sl(CE[st].mn, 2 * nC, nC) }; });
+  ["ELS", "ELU"].forEach(function (st) { var E = ch[st]; E.Msup = -Math.min.apply(null, E.Mmn); E.Mtr = Math.max.apply(null, E.Mmx); E.V = Math.max(Math.max.apply(null, E.Vlmx.map(Math.abs)), Math.max.apply(null, E.Vlmn.map(Math.abs)), Math.max.apply(null, E.Vrmx.map(Math.abs)), Math.max.apply(null, E.Vrmn.map(Math.abs))); });
+  // ---- ferraillage du chevêtre ----
+  var cov = inp.cov, chS = brRectDesign(ch.ELU.Msup, ch.ELS.Msup, inp.bch, inp.hch, cov, fc, fe, ssL, [20, 25, 32]), chT = brRectDesign(ch.ELU.Mtr, ch.ELS.Mtr, inp.bch, inp.hch, cov, fc, fe, ssL, [20, 25, 32]);
+  var dch = Math.min(chS ? chS.d : inp.hch - 0.08, chT ? chT.d : inp.hch - 0.08), tauC = ch.ELU.V * PG / (inp.bch * dch), legs = inp.bch >= 1.0 ? 4 : 2, AtC = legs * brBarA(10) * 1e-4;
+  var needC = Math.max(0, tauC - 0.3 * ft) * inp.bch / (0.9 * fe / 1.15), stC = Math.min(needC > 0 ? AtC / needC : 1, AtC * fe / (0.4 * inp.bch), 0.9 * dch, 0.40), stOpts = [0.10, 0.125, 0.15, 0.20, 0.25, 0.30], stCh = stOpts[0]; stOpts.forEach(function (o) { if (o <= stC + 1e-9) stCh = o; });
+  var skinA = 3 * inp.hch, skinN = Math.max(2, Math.ceil(skinA / brBarA(12) - 1e-9));
+  var chev = { sup: chS, tr: chT, tau: tauC, tlim: Math.min(0.15 * fc / 1.5, 4), legs: legs, st: stCh, AtSt: AtC / stCh * 1e4, AtMin: 0.4 * inp.bch / fe * 1e4, skinA: skinA, skinN: skinN };
+  chev.ok = !!chS && !!chT && tauC <= chev.tlim;
+  // ---- fûts ----
+  var wc0 = 2.5 * Acol * inp.Hc, off3 = 3 * nC, colRes = xc.map(function (_, c) {
+    var b = off3 + 4 * c; function g4(E, k) { return { mx: E.mx[b + k], mn: E.mn[b + k] }; }
+    return { NtopG: Gf[b], NbaseG: Gf[b + 1] + 2.5 * Acol * inp.Hc, civ: { Ntop: g4(civ, 0), Nbase: g4(civ, 1), Mtop: g4(civ, 2), Mbase: g4(civ, 3) }, mc: { Ntop: g4(mcE, 0), Mtop: g4(mcE, 2), Mbase: g4(mcE, 3) }, MG: { top: Gf[b + 2], base: Gf[b + 3] }, W: { N: Wf[b + 1], top: Wf[b + 2], base: Wf[b + 3] },
+      ELS: { Ntop: { mx: CE.ELS.mx[b], mn: CE.ELS.mn[b] }, Nbase: { mx: CE.ELS.mx[b + 1] + wc0, mn: CE.ELS.mn[b + 1] + wc0 } }, ELU: { Ntop: { mx: CE.ELU.mx[b], mn: CE.ELU.mn[b] }, Nbase: { mx: CE.ELU.mx[b + 1] + 1.35 * wc0, mn: CE.ELU.mn[b + 1] + wc0 }, Mtop: { mx: CE.ELU.mx[b + 2], mn: CE.ELU.mn[b + 2] }, Mbase: { mx: CE.ELU.mx[b + 3], mn: CE.ELU.mn[b + 3] } } };
+  });
+  var wcol = 2.5 * Acol * inp.Hc, arm = inp.Hc + inp.hch + inp.hb, Hb = inp.Hfr / inp.nc, l0 = 2 * arm, ic = inp.Dc / 4, lam = l0 / ic;
+  var fcd = 0.85 * fc / 1.5, fyd = fe / 1.15;
+  // cas de calcul ELU (par fût, on retient le plus défavorable des fûts)
+  var cases2 = [];
+  colRes.forEach(function (r, c) {
+    var MtB = function (fG, q, M) { return fG * r.MG.base + q * M; };
+    cases2.push({ k: "civ", c: c, N: 1.35 * r.NtopG + gq * r.civ.Ntop.mx, Nb: 1.35 * r.NbaseG + gq * r.civ.Nbase.mx + 1.35 * 0, Ml: gq * Hb * arm, Mt: Math.max(Math.abs(1.35 * r.MG.base + gq * r.civ.Mbase.mx), Math.abs(1.35 * r.MG.base + gq * r.civ.Mbase.mn)) });
+    cases2.push({ k: "Nmin", c: c, N: r.NtopG, Nb: r.NbaseG, Ml: gq * Hb * arm, Mt: Math.abs(r.MG.base) });
+    cases2.push({ k: "mc", c: c, N: 1.35 * (r.NtopG + r.mc.Ntop.mx), Nb: 0, Ml: 0, Mt: Math.max(Math.abs(1.35 * (r.MG.base + r.mc.Mbase.mx)), Math.abs(1.35 * (r.MG.base + r.mc.Mbase.mn))) });
+    cases2.push({ k: "vent", c: c, N: 1.35 * r.NtopG + 1.5 * Math.abs(r.W.N), Nb: 0, Ml: 0, Mt: Math.abs(1.35 * r.MG.base) + 1.5 * Math.abs(r.W.base) });
+  });
+  var rs0 = function (phi) { return inp.Dc / 2 - cov - (phi >= 32 ? 0.012 : 0.010) - phi / 2000; };
+  function secondOrder(cs, nb, phi) {
+    var NEd = cs.N * PG, As = nb * brBarA(phi) * 1e-4, Ac = Acol, rs = rs0(phi), om = As * fyd / (Ac * fcd), nn = NEd / (Ac * fcd);
+    var Kr = Math.min(1, Math.max(0, (1 + om - nn) / (1 + om - 0.4))), beta = 0.35 + fc / 200 - lam / 150, Kphi = Math.max(1, 1 + beta * inp.phief);
+    var d = inp.Dc / 2 + rs / Math.SQRT2, r0 = fyd / 200000 / (0.45 * d), e2 = Kr * Kphi * r0 * l0 * l0 / 10, ei = l0 / 400;
+    var Ml = cs.Ml * PG, M0 = Math.hypot(Ml, cs.Mt * PG), MEd = Math.hypot(Ml + NEd * (ei + e2), cs.Mt * PG);
+    MEd = Math.max(MEd, NEd * Math.max(0.02, inp.Dc / 30));
+    var NR = brCircNM(inp.Dc, nb, phi, rs, fc, fe, NEd);
+    return { NEd: NEd, M0: M0, ei: ei, e2: e2, Kr: Kr, Kphi: Kphi, d: d, MEd: MEd, MRd: NR.MRd, ratio: MEd / NR.MRd, om: om };
+  }
+  var perim = Math.PI * 2 * rs0(25), nminC = Math.max(6, Math.ceil(perim / 0.20)); if (nminC % 2) nminC++;
+  var colD = null;
+  [25, 20, 32].some(function (phi) {
+    var per = Math.PI * 2 * rs0(phi);
+    for (var nb = nminC; nb <= 60; nb += 2) {
+      if (per / nb < 0.10) break; var As = nb * brBarA(phi) * 1e-4; if (As < Math.max(0.002 * Acol, 0.10 * Math.max.apply(null, cases2.map(function (c) { return c.N; })) * PG / fyd)) continue;
+      var worst = null; cases2.forEach(function (cs) { var r = secondOrder(cs, nb, phi); r.cs = cs; if (!worst || r.ratio > worst.ratio) worst = r; });
+      if (worst.ratio <= 1) { colD = { phi: phi, nb: nb, As: As, worst: worst, all: cases2.map(function (cs) { var r = secondOrder(cs, nb, phi); r.cs = cs; return r; }) }; return true; }
+    }
+    return false;
+  });
+  var phit = colD && colD.phi >= 32 ? 12 : 10, zone = Math.max(inp.Dc, inp.Hc / 6), lsCol = colD ? colD.phi / 1000 * fe / (4 * 0.6 * 2.25 * ft) : 0;
+  var Vcol = Math.max.apply(null, colRes.map(function (r) { return Math.abs(r.W.N) * 0; })) + gq * Hb, tauCol = Vcol * PG / (0.9 * inp.Dc * inp.Dc * 0.8);
+  var nCerces = Math.ceil(2 * zone / 0.15) + Math.ceil(Math.max(0, inp.Hc - 2 * zone) / 0.20) + 1;
+  var col = { l0: l0, lam: lam, arm: arm, Hb: Hb, wcol: wcol, res: colRes, d: colD, phit: phit, zone: zone, st1: 0.15, st2: 0.20, nCerces: nCerces, ls: lsCol, V: Vcol, tau: tauCol, ok: !!colD };
+  // ---- semelle ----
+  var Wsem = 2.5 * inp.Bs * inp.Ls * inp.hs, Wsol = 1.8 * inp.hr * (inp.Bs * inp.Ls - inp.nc * Acol);
+  var NGtot = RG.reduce(function (a, b) { return a + b; }, 0) + wch * inp.Lch + inp.nc * wcol, NGb = NGtot + Wsem + Wsol;
+  var armB = arm + inp.hs, cx0 = inp.Lch / 2;
+  // placements : charge totale et moment transversal par rapport à l'axe de la semelle
+  function totals(P) { var N = 0, M = 0; for (var g = 0; g < n; g++) { N += P[g]; M += P[g] * (gx[g] - cx0); } return { N: N, M: M }; }
+  var trT = totals(pl.trG), trD2 = totals(pl.trD), qcases = [];
+  ["A", "Bc", "Bt"].forEach(function (k) { pl[k].forEach(function (p) { var t = totals(p.P); [[0, 0], [1, 0], [0, 1], [1, 1]].forEach(function (tt) { qcases.push({ k: "civ", sys: k, N: t.N + tt[0] * trT.N + tt[1] * trD2.N, M: t.M + tt[0] * trT.M + tt[1] * trD2.M, br: k === "Bt" ? 0 : 1 }); }); }); });
+  pl.Mc.forEach(function (p) { var t = totals(p.P); qcases.push({ k: "mc", sys: "Mc120", N: t.N, M: t.M, br: 0 }); });
+  var MGt = 0; RG.forEach(function (R, g) { MGt += R * (gx[g] - cx0); });
+  var Wt = Fdeck * (armB + inp.hb * 0 + hexp / 2) + Fch * (inp.Hc + inp.hs + inp.hch / 2) + Fcolq * (inp.hs + inp.Hc / 2), WH = Fdeck + Fch + Fcolq;
+  var semCases = [];
+  function addCase(st, k, N, ML, MT, H, tag) { semCases.push({ st: st, k: k, N: N, ML: ML, MT: MT, H: H, tag: tag }); }
+  qcases.forEach(function (q) {
+    var fq = q.k === "civ" ? 1.2 : 1.0, fu = q.k === "civ" ? gq : 1.35;
+    addCase("ELS", q.k, NGb + fq * q.N, fq * q.br * inp.Hfr * armB, MGt + fq * q.M, fq * q.br * inp.Hfr, q.sys);
+    addCase("ELU", q.k, 1.35 * NGb + fu * q.N, fu * q.br * inp.Hfr * armB, 1.35 * MGt + fu * q.M, fu * q.br * inp.Hfr, q.sys);
+  });
+  addCase("ELS", "vent", NGb, 0, MGt + Wt, WH, "vent"); addCase("ELU", "vent", 1.35 * NGb, 0, 1.35 * MGt + 1.5 * Wt, 1.5 * WH, "vent");
+  function soil(cs) {
+    var eL = cs.ML / cs.N, eT = Math.abs(cs.MT) / cs.N, A = inp.Bs * inp.Ls;
+    var smax = cs.N / A * (1 + 6 * eL / inp.Bs + 6 * eT / inp.Ls), smin = cs.N / A * (1 - 6 * eL / inp.Bs - 6 * eT / inp.Ls);
+    var Bp = inp.Bs - 2 * eL, Lp = inp.Ls - 2 * eT, qm = cs.N / (Bp * Lp);
+    return { eL: eL, eT: eT, smax: smax * PG, smin: smin * PG, Bp: Bp, Lp: Lp, qm: qm * PG };
+  }
+  var worstELS = null, worstELU = null, worstUp = null;
+  semCases.forEach(function (cs) { var s = soil(cs); cs.s = s; if (cs.st === "ELS") { if (!worstELS || s.smax > worstELS.s.smax) worstELS = cs; if (!worstUp || s.smin < worstUp.s.smin) worstUp = cs; } else { if (!worstELU || s.qm > worstELU.s.qm) worstELU = cs; } });
+  var renv = (NGb * inp.Bs / 2) / (inp.Hfr * armB), gliss = NGb * inp.tand / inp.Hfr;
+  // flexion : sens B (console au nu à 0,35 D) et sens L (poutre continue sur les fûts)
+  var dS = inp.hs - cov - 0.02;
+  // pression de bande dans le sens B (excentricité longitudinale seule) : ELU Meyerhof, ELS trapèze
+  var qbU = 0, qbS = 0; semCases.forEach(function (cs) { var eL = cs.ML / cs.N; if (cs.st === "ELU") qbU = Math.max(qbU, cs.N / ((inp.Bs - 2 * eL) * inp.Ls)); else qbS = Math.max(qbS, cs.N / (inp.Bs * inp.Ls) * (1 + 6 * eL / inp.Bs)); });
+  var qnetU = qbU - 1.35 * (2.5 * inp.hs + 1.8 * inp.hr), qnetS = qbS - (2.5 * inp.hs + 1.8 * inp.hr);
+  var lcons = inp.Bs / 2 - 0.35 * inp.Dc, MuB = qnetU * lcons * lcons / 2, MsB = qnetS * lcons * lcons / 2, VuB = Math.max(0, qnetU * (lcons - dS));
+  // sens L : réaction nette moyenne (N / Ls) répartie, appuis aux fûts
+  var nodesL = [], xsL = []; for (t = 0; t <= inp.Ls + 1e-9; t += 0.05) xsL.push(Math.round(t * 1000) / 1000);
+  var xcs = xc.map(function (x) { return x - cx0 + inp.Ls / 2; }); xcs.forEach(function (x) { xsL.push(x); }); xsL.sort(function (a, b) { return a - b; }); var xL = []; xsL.forEach(function (p) { if (!xL.length || p - xL[xL.length - 1] > 1e-4) xL.push(p); });
+  xL.forEach(function (x) { nodesL.push({ x: x, y: 0 }); });
+  var elL = []; for (k = 0; k < xL.length - 1; k++) elL.push({ i: k, j: k + 1, EA: 1e6, EI: 1e4 });
+  var fixL = [[0, 0]]; xcs.forEach(function (x) { xL.forEach(function (p, k) { if (Math.abs(p - x) < 1e-4) fixL.push([k, 1]); }); });
+  var FU = new Float64Array(3 * xL.length), FS = new Float64Array(3 * xL.length), pu = (worstELU.N - 1.35 * (Wsem + Wsol)) / inp.Ls, ps = (worstELS.N - (Wsem + Wsol)) / inp.Ls;
+  for (k = 0; k < xL.length - 1; k++) { var lk2 = xL[k + 1] - xL[k]; FU[3 * k + 1] += pu * lk2 / 2; FU[3 * (k + 1) + 1] += pu * lk2 / 2; FS[3 * k + 1] += ps * lk2 / 2; FS[3 * (k + 1) + 1] += ps * lk2 / 2; }
+  var sL = frSolve(nodesL, elL, fixL, [FU, FS]);
+  function mm(s) { var mx = 0, mn = 0; s.f.forEach(function (f) { mx = Math.max(mx, -f[2], f[5]); mn = Math.min(mn, -f[2], f[5]); }); return { mx: mx, mn: mn }; }
+  var mU = mm(sL[0]), mS = mm(sL[1]); // mx : fibre inf. tendue (au droit des fûts, réaction vers le haut) -> ici signe : charge vers le haut
+  var MuLbot = Math.max(-mU.mn, 0) / inp.Bs, MuLtop = Math.max(mU.mx, 0) / inp.Bs, MsLbot = Math.max(-mS.mn, 0) / inp.Bs, MsLtop = Math.max(mS.mx, 0) / inp.Bs;
+  function asReq(Mu) { var mu = Mu * PG / (dS * dS * fcd), al = 1.25 * (1 - Math.sqrt(1 - 2 * mu)); return Mu * PG / (dS * (1 - 0.4 * al) * fyd) * 1e4; }
+  var AminS = 0.23 * dS * ft / fe * 1e4, AuB = asReq(MuB), AuLb = asReq(MuLbot), AuLt = asReq(MuLtop);
+  var bielle = colRes.map(function (r) { return (1.35 * r.NbaseG + gq * r.civ.Nbase.mx) * (inp.Bs - inp.Dc) / (8 * dS) * PG / fyd * 1e4; });
+  var barsB = brSlabBars(AuB, AminS, MsB, inp.hs, dS, fc, ssL, [16, 20, 25, 32], [0.20, 0.15]);
+  var barsLb = brSlabBars(AuLb, AminS, MsLbot, inp.hs, dS, fc, ssL, [16, 20, 25, 32], [0.20, 0.15]);
+  var botPhi = Math.max(barsB.phi, barsLb.phi), botE = Math.min(barsB.e, barsLb.e); // nappe inférieure identique dans les 2 sens
+  var bot = brSlabBars(Math.max(AuB, AuLb), AminS, Math.max(MsB, MsLbot), inp.hs, dS, fc, ssL, [botPhi, 20, 25, 32].filter(function (v, i, a) { return a.indexOf(v) === i && v >= botPhi; }), [0.20, 0.15]);
+  var topL = brSlabBars(AuLt, AminS, MsLtop, inp.hs, dS - 0.02, fc, ssL, [12, 14, 16, 20, 25], [0.20, 0.15]);
+  var topT = brSlabBars(Math.max(topL.A / 4, 0), 0, 0, inp.hs, dS, fc, ssL, [12], [0.20]);
+  var tauS = VuB * PG / dS, skinS = 3 * inp.hs, skinSN = Math.max(2, Math.ceil(skinS / brBarA(12) - 1e-9));
+  var nChaises = Math.ceil(inp.Bs * inp.Ls);
+  var sem = { Wsem: Wsem, Wsol: Wsol, NGtot: NGtot, NGb: NGb, armB: armB, ELS: worstELS, ELU: worstELU, up: worstUp, renv: renv, gliss: gliss, dS: dS, lcons: lcons, MuB: MuB, MsB: MsB, VuB: VuB, tau: tauS, tlim: 0.07 * fc / 1.5,
+    MuLbot: MuLbot, MuLtop: MuLtop, MsLbot: MsLbot, MsLtop: MsLtop, AuB: AuB, AuLb: AuLb, AuLt: AuLt, Amin: AminS, bielle: Math.max.apply(null, bielle), bot: bot, topL: topL, topT: topT, skinA: skinS, skinN: skinSN, nChaises: nChaises, qnetU: qnetU, qnetS: qnetS };
+  sem.ok = worstELS.s.smax <= inp.qels + 1e-9 && worstUp.s.smin >= -1e-9 && worstELU.s.qm <= inp.qelu + 1e-9 && renv >= 1.5 && gliss >= 1.5 && tauS <= sem.tlim && !!bot && !!topL;
+  var reac = { RG: RG, RBc: RBc, RBt: RBt, RMc: RMc, Al2: Al2, dBc1: dBc(1), dBc2: nv >= 2 ? dBc(2) : null, dMc: dMc, dBt: dBt(1), wch: wch, Fdeck: Fdeck, Fch: Fch, Fcol: Fcolq, hexp: hexp, ssL: ssL, Qmax: Math.max.apply(null, qcases.map(function (q) { return q.N; })) };
+  return { reac: reac, ch: ch, chev: chev, col: col, sem: sem, ok: chev.ok && col.ok && sem.ok, off: off };
+}
+function brComputeAll(inp) {
+  var r = brCompute(inp);
+  if (inp.pile) r.pile = brPile(Object.assign({}, inp, inp.pile), r.D);
+  return r;
+}
+
+window.SMBridge = { compute: brComputeAll, sigmaLim: brSigmaLim, barA: brBarA };
 })();
