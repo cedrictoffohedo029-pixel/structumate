@@ -1943,7 +1943,121 @@ function brPile(inp, D) {
 function brComputeAll(inp) {
   var r = brCompute(inp);
   if (inp.pile) r.pile = brPile(Object.assign({}, inp, inp.pile), r.D);
+  if (inp.a) r.abut = brAbut(inp, r.D, r.gov);
   return r;
+}
+
+// ===================== CULÉE, MURS EN RETOUR, SOMMIER, DALLE DE TRANSITION =====================
+function brAbut(inp, D, gov) {
+  // inp: deck inputs + a : { Lc, B, hs, lp, ev, hv, bsom, hsom, hgg, egg, gam (t/m3), phi (deg), q (t/m2), qels, qelu, tand, Hfr (t), cov,
+  //                          ew, Lw1 (en tête), Lw0 (en pied), zw (hauteur à longueur constante), Ld, bd, ed, hrd, Lcal, ap (plaque) }
+  var a = inp.a, L = inp.L, fc = inp.fc, fe = inp.fe, ft = 0.6 + 0.06 * fc, ssL = brSigmaLim(fe, ft, inp.fiss), fsu = fe / 1.15, fbu = 0.85 * fc / 1.5, gq = 1.605;
+  var Ka = Math.pow(Math.tan(Math.PI / 4 - a.phi * Math.PI / 360), 2), g = a.gam, q = a.q, gc = 2.5, cov = a.cov;
+  var hw = a.hv + a.hsom + a.hgg, H = a.hs + hw, tal = a.B - a.lp - a.ev, xv0 = a.lp, xv1 = a.lp + a.ev;
+  // --- charges du tablier sur la culée (une demi-travée) ---
+  var GT = D.girders.reduce(function (s, r) { return s + r.g; }, 0) * L / 2;
+  function ilA(x) { return x < 0 || x > L ? 0 : 1 - x / L; }
+  function convoyA(axles, len, nmax) { var best = 0; for (var nt = 1; nt <= nmax; nt++) { var ax = []; for (var t = 0; t < nt; t++) axles.forEach(function (b) { ax.push({ x: t * len + b.x, P: b.P }); }); for (var s = -ax[ax.length - 1].x; s <= L; s += 0.05) { var R = 0; ax.forEach(function (b) { R += b.P * ilA(s + b.x); }); best = Math.max(best, R); } } return best; }
+  var RBc = convoyA([{ x: 0, P: 6 }, { x: 4.5, P: 12 }, { x: 6, P: 12 }], 10.5, 2), RBt = convoyA([{ x: 0, P: 16 }, { x: 1.35, P: 16 }], 1e3, 1);
+  var nf = Math.min(D.nv, 2), lc = D.lc1 - D.lc0, AlA = 0.23 + 36 / (L + 12);
+  var QA = D.a1(D.nv) * D.a2 * AlA * lc * L / 2, QBc = RBc * nf * D.bcF(nf) * D.delta(D.S1bc * nf * D.bcF(nf)), QBt = RBt * nf * D.bt * D.delta(32 * nf * D.bt);
+  var QMc = 110 * (1 - 6.10 / (2 * L)) * D.delta(110), Qtr = inp.qtr * (inp.tg + inp.td) * L / 2;
+  var Qciv = Math.max(QA, QBc, QBt) + Qtr, Qd = { A: QA, Bc: QBc, Bt: QBt, Mc: QMc, tr: Qtr, civ: Qciv };
+  var Vu = gov.V0.ELU; // réaction ELU d'une poutre (t)
+  // --- par mètre de culée ---
+  var gT = GT / a.Lc, qC = Qciv / a.Lc, qM = QMc / a.Lc, hb = a.Hfr / a.Lc;
+  var xd = xv1 - a.bsom / 2, armBr = a.hs + a.hv + a.hsom; // point d'application du tablier, bras du freinage
+  var W = [ // poids propres par m : { P, x }
+    { k: "sem", P: gc * a.B * a.hs, x: a.B / 2 }, { k: "voile", P: gc * a.ev * a.hv, x: (xv0 + xv1) / 2 },
+    { k: "som", P: gc * a.bsom * a.hsom, x: xv1 - a.bsom / 2 }, { k: "gg", P: gc * a.egg * a.hgg, x: xv1 - a.egg / 2 },
+    { k: "sol", P: g * hw * tal, x: xv1 + tal / 2 }];
+  var Wsum = W.reduce(function (s, w) { return s + w.P; }, 0), MWtoe = W.reduce(function (s, w) { return s + w.P * w.x; }, 0);
+  var Pa = Ka * g * H * H / 2, Pq = Ka * q * H; // poussées sur le plan vertical du talon
+  function caseRes(fG, fGd, fP, fV, withQ, withSur, mc) {
+    var N = fG * Wsum + fGd * gT + (withQ ? fV * (mc ? qM : qC) : 0) + (withSur ? fV * q * tal : 0) * 0;
+    var Mst = fG * MWtoe + fGd * gT * xd + (withQ ? fV * (mc ? qM : qC) * xd : 0);
+    var Hh = fP * Pa + (withSur ? fV * Pq : 0) + (withQ && !mc ? fV * hb : 0);
+    var Mr = fP * Pa * H / 3 + (withSur ? fV * Pq * H / 2 : 0) + (withQ && !mc ? fV * hb * armBr : 0);
+    var xr = (Mst - Mr) / N, e = a.B / 2 - xr, smax, smin;
+    if (Math.abs(e) <= a.B / 6) { smax = N / a.B * (1 + 6 * Math.abs(e) / a.B); smin = N / a.B * (1 - 6 * Math.abs(e) / a.B); } else { smax = 2 * N / (3 * Math.min(xr, a.B - xr)); smin = 0; }
+    return { N: N, H: Hh, Mst: Mst, Mr: Mr, xr: xr, e: e, smax: smax * PG, smin: smin * PG, sToe: e >= 0 ? smax : smin, sHeel: e >= 0 ? smin : smax };
+  }
+  var stab = {
+    ELS: [caseRes(1, 1, 1, 1.2, true, true, false), caseRes(1, 1, 1, 1.0, true, true, true), caseRes(1, 1, 1, 1.2, false, true, false)],
+    ELU: [caseRes(1.35, 1.35, 1.35, gq, true, true, false), caseRes(1.35, 1.35, 1.35, 1.35, true, true, true), caseRes(1.0, 1.0, 1.35, gq, false, true, false), caseRes(1.35, 1.35, 1.35, gq, false, true, false)]
+  };
+  function worst(arr) { return arr.reduce(function (b, c) { return c.smax > b.smax ? c : b; }); }
+  var sELS = worst(stab.ELS), sELU = worst(stab.ELU);
+  var MstG = MWtoe + gT * xd, MrG = Pa * H / 3 + Pq * H / 2 + hb * armBr, renv = MstG / MrG, gliss = (Wsum + gT) * a.tand / (Pa + Pq + hb);
+  // --- voile : console encastrée sur la semelle ---
+  function Mv(z, st) { var s = hw - z, MP = Ka * g * s * s * s / 6, Mq = Ka * q * s * s / 2, Mb = hb * Math.max(0, a.hv + a.hsom - z); return st === "ELU" ? 1.35 * MP + gq * (Mq + Mb) : MP + 1.2 * (Mq + Mb); }
+  function Vv(z, st) { var s = hw - z, VP = Ka * g * s * s / 2, Vq = Ka * q * s; return st === "ELU" ? 1.35 * VP + gq * (Vq + hb) : VP + 1.2 * (Vq + hb); }
+  var dV = a.ev - cov - 0.016, AminV = 0.23 * dV * ft / fe * 1e4;
+  function asReq(Mu, d) { var mu = Mu * PG / (d * d * fbu), al = 1.25 * (1 - Math.sqrt(1 - 2 * Math.min(mu, 0.39))); return Mu * PG / (d * (1 - 0.4 * al) * fsu) * 1e4; }
+  var MuV = Mv(0, "ELU"), MsV = Mv(0, "ELS"), AuV = asReq(MuV, dV);
+  var voileB = brSlabBars(AuV, AminV, MsV, a.ev, dV, fc, ssL, [20, 25, 32], [0.20, 0.15, 0.10]);
+  var vStop = null;
+  if (voileB && voileB.e <= 0.10 + 1e-9) {
+    var halfA = voileB.A / 2, lsV = voileB.phi / 1000 * fe / (4 * 0.6 * 2.25 * ft);
+    var zst = 0; for (var z = 0; z <= hw; z += 0.05) { var s1 = brElsT(Mv(z, "ELS") * PG, halfA * 1e-4, 1, 1, a.ev, dV); if (asReq(Mv(z, "ELU"), dV) <= halfA && s1.ss <= ssL) { zst = z; break; } }
+    vStop = { z: zst, ls: lsV, zStop: Math.ceil((zst + lsV) * 2) / 2, eAbove: voileB.e * 2 };
+  }
+  var tauV = Vv(0, "ELU") * PG / dV;
+  var frontV = brSlabBars(0.0012 * a.ev * 1e4, 0, 0, a.ev, dV, fc, ssL, [12, 14, 16, 20], [0.20, 0.15]), horV = brSlabBars(0.0015 * a.ev * 1e4, 0, 0, a.ev, dV, fc, ssL, [12, 14, 16, 20], [0.20, 0.15]);
+  var voile = { Mu: MuV, Ms: MsV, Vu: Vv(0, "ELU"), d: dV, Au: AuV, Amin: AminV, bars: voileB, stop: vStop, tau: tauV, front: frontV, hor: horV, ls: voileB ? voileB.phi / 1000 * fe / (4 * 0.6 * 2.25 * ft) : 0 };
+  // --- semelle : patin et talon (pressions linéaires du cas déterminant) ---
+  function sig(cs, x) { var N = cs.N, xr = cs.xr, e = a.B / 2 - xr; if (Math.abs(e) <= a.B / 6) { return N / a.B * (1 + 12 * e * (a.B / 2 - x) / (a.B * a.B)); } if (e > 0) { var l = 3 * xr; return x < l ? 2 * N / l * (1 - x / l) : 0; } var l2 = 3 * (a.B - xr); return a.B - x < l2 ? 2 * N / l2 * (1 - (a.B - x) / l2) : 0; }
+  function patinM(cs, fG) { var M = 0, n = 100, dx = a.lp / n; for (var i = 0; i < n; i++) { var x = (i + 0.5) * dx; M += (sig(cs, x) - fG * gc * a.hs) * (a.lp - x) * dx; } return M; }
+  function talonM(cs, fG, fV) { var M = 0, n = 100, dx = tal / n; for (var i = 0; i < n; i++) { var x = xv1 + (i + 0.5) * dx; M += (fG * (gc * a.hs + g * hw) + fV * q - sig(cs, x)) * (x - xv1) * dx; } return M; }
+  var MuP = Math.max.apply(null, stab.ELU.map(function (c) { return patinM(c, 1.0); })), MsP = Math.max.apply(null, stab.ELS.map(function (c) { return patinM(c, 1.0); }));
+  var MuT = Math.max.apply(null, stab.ELU.map(function (c) { return talonM(c, 1.35, gq); })), MsT = Math.max.apply(null, stab.ELS.map(function (c) { return talonM(c, 1, 1.2); }));
+  var VuP = 0; stab.ELU.forEach(function (c) { var V = 0, n = 100, xe = a.lp - (a.hs - cov), dx = xe / n; for (var i = 0; i < n; i++) V += (sig(c, (i + 0.5) * dx) - gc * a.hs) * dx; VuP = Math.max(VuP, V); });
+  var dS = a.hs - cov - 0.02, AminS = 0.23 * dS * ft / fe * 1e4;
+  var patB = brSlabBars(asReq(Math.max(0, MuP), dS), AminS, Math.max(0, MsP), a.hs, dS, fc, ssL, [16, 20, 25, 32], [0.20, 0.15]);
+  var talB = brSlabBars(asReq(Math.max(0, MuT), dS), AminS, Math.max(0, MsT), a.hs, dS, fc, ssL, [16, 20, 25, 32], [0.20, 0.15]);
+  var sem = { MuP: MuP, MsP: MsP, MuT: MuT, MsT: MsT, AuP: asReq(Math.max(0, MuP), dS), AuT: asReq(Math.max(0, MuT), dS), Amin: AminS, pat: patB, tal: talB, d: dS, VuP: VuP, tau: VuP * PG / dS, tlim: 0.07 * fc / 1.5,
+    skinN: Math.max(2, Math.ceil(3 * a.hs / brBarA(12) - 1e-9)), nCh: Math.ceil(a.B * a.Lc), long: brSlabBars(Math.max(patB ? patB.A : 0, talB ? talB.A : 0) / 4, 0, 0, a.hs, dS, fc, ssL, [12, 14, 16], [0.20, 0.15]) };
+  // --- garde-grève : poussée + roue Bc (diffusion 45°) + freinage d'une roue ---
+  var hg = a.hgg, Mt = Ka * g * hg * hg * hg / 6, Mbc = 0; (function () { var n = 60, dz = hg / n, P = 6 * D.bcF(1); for (var i = 0; i < n; i++) { var z = (i + 0.5) * dz, w = 0.25 + 2 * z, f = Ka * P / (w * w) * Math.min(1, w); Mbc += f * (hg - z) * dz; } })();
+  var Mf = 6 * hg / (0.25 + 2 * hg), MuG = 1.35 * Mt + gq * (Mbc + Mf), MsG = Mt + 1.2 * (Mbc + Mf), dG = a.egg - cov - 0.008;
+  var ggB = brSlabBars(asReq(MuG, dG), 0.23 * dG * ft / fe * 1e4, MsG, a.egg, dG, fc, ssL, [12, 14, 16, 20], [0.20, 0.15, 0.10]);
+  var gg = { Mt: Mt, Mbc: Mbc, Mf: Mf, Mu: MuG, Ms: MsG, Au: asReq(MuG, dG), bars: ggB, ls: ggB ? ggB.phi / 1000 * fe / (4 * 0.6 * 2.25 * ft) : 0 };
+  // --- sommier et frettage ---
+  var nS = Math.max(2, Math.ceil((a.bsom - 2 * cov) / 0.25) + 1), AtMin = 0.4 * a.bsom / fe * 1e4, stS = 0.20, legsS = a.bsom >= 1.0 ? 4 : 2, phS = 10;
+  if (legsS * brBarA(10) / stS < AtMin) phS = 12;
+  var sigP = Vu * PG / (a.ap * a.ap), bF = Math.min(inp.e, a.bsom, 2 * a.ap), Ffr = 0.25 * Vu * (1 - a.ap / bF), AsF = Ffr * PG / fsu * 1e4;
+  var som = { nS: nS, phi: 16, AtMin: AtMin, legs: legsS, phiSt: phS, st: stS, At: legsS * brBarA(phS) / stS, skinN: Math.max(2, Math.ceil(3 * a.hsom / brBarA(12) - 1e-9)), Vu: Vu, sigP: sigP, fcd: 0.85 * fc / 1.5, bF: bF, F: Ffr, AsF: AsF, AsFp: 4 * 2 * brBarA(10), nCages: inp.n };
+  // --- murs en retour : console encastrée sur le voile (flexion horizontale : poussée totale ; flexion verticale : 50 %) ---
+  function Lw(zb) { return zb <= a.zw ? a.Lw0 : a.Lw0 + (zb - a.zw) / (hw - a.zw) * (a.Lw1 - a.Lw0); } // zb : hauteur au-dessus de la semelle
+  var MhU = 0, MhS = 0, zMh = 0, VhU = 0;
+  for (var zz = 0; zz <= hw + 1e-9; zz += 0.05) { var dep = hw - zz, l = Lw(zz), pU = Ka * (1.35 * g * dep + gq * q), pS = Ka * (g * dep + 1.2 * q); if (pU * l * l / 2 > MhU) { MhU = pU * l * l / 2; MhS = pS * l * l / 2; zMh = zz; } VhU = Math.max(VhU, pU * l); }
+  var MvU = 0.5 * (1.35 * Ka * g * hw * hw * hw / 6 + gq * Ka * q * hw * hw / 2), MvS = 0.5 * (Ka * g * hw * hw * hw / 6 + 1.2 * Ka * q * hw * hw / 2), VvU = 0.5 * (1.35 * Ka * g * hw * hw / 2 + gq * Ka * q * hw);
+  var dW = a.ew - cov - 0.016, AminW = 0.23 * dW * ft / fe * 1e4;
+  var wH = brSlabBars(asReq(MhU, dW), AminW, MhS, a.ew, dW, fc, ssL, [14, 16, 20, 25], [0.15]), wV = brSlabBars(asReq(MvU, dW), AminW, MvS, a.ew, dW, fc, ssL, [16, 20, 25, 32], [0.20, 0.15, 0.10]);
+  var zVhalf = 0; if (wV) { for (zz = 0; zz <= hw; zz += 0.05) { var s3 = hw - zz, mU = 0.5 * (1.35 * Ka * g * s3 * s3 * s3 / 6 + gq * Ka * q * s3 * s3 / 2), mS = 0.5 * (Ka * g * s3 * s3 * s3 / 6 + 1.2 * Ka * q * s3 * s3 / 2); if (asReq(mU, dW) <= wV.A / 2 && brElsT(mS * PG, wV.A / 2 * 1e-4, 1, 1, a.ew, dW).ss <= ssL) { zVhalf = zz; break; } } }
+  // poids propre : traction du chaînage en tête
+  var Ww = 0, Sx = 0; for (zz = 0; zz < hw; zz += 0.05) { var l2 = Lw(zz + 0.025); Ww += gc * a.ew * l2 * 0.05; Sx += gc * a.ew * l2 * 0.05 * l2 / 2; }
+  var xg = Sx / Ww, Tch = 1.35 * Ww * xg / (0.9 * hw), AsCh = Tch * PG / fsu * 1e4, nCh = Math.max(4, Math.ceil(AsCh / brBarA(16) - 1e-9));
+  var wing = { MhU: MhU, MhS: MhS, zMh: zMh, MvU: MvU, MvS: MvS, AuH: asReq(MhU, dW), AuV: asReq(MvU, dW), Amin: AminW, hB: wH, vB: wV, zVhalf: Math.ceil((zVhalf + (wV ? wV.phi / 1000 * fe / (4 * 0.6 * 2.25 * ft) : 0)) * 2) / 2, tau: Math.max(VhU, VvU) * PG / dW, W: Ww, xg: xg, T: Tch, AsCh: AsCh, nCh: nCh, lsH: wH ? wH.phi / 1000 * fe / (4 * 0.6 * 2.25 * ft) : 0, lsV: wV ? wV.phi / 1000 * fe / (4 * 0.6 * 2.25 * ft) : 0 };
+  // --- dalle de transition (poutre simple de portée Lcal, par m) ---
+  var gd = gc * a.ed + 2.2 * a.hrd, Mg = gd * a.Lcal * a.Lcal / 8, hdf = a.hrd + a.ed / 2, dyn = 1.25;
+  // charges ponctuelles diffusées : moment exact par intégration
+  function Mmax(list) { var best = 0; for (var s = -8; s <= a.Lcal + 0.01; s += 0.02) { for (var xx = 0.05; xx < a.Lcal; xx += 0.05) { var Mm = 0; list.forEach(function (p) { var x0 = Math.max(0, s + p.x0), x1 = Math.min(a.Lcal, s + p.x0 + p.l); if (x1 <= x0) return; var w = p.P / p.l, Pin = w * (x1 - x0), c = (x0 + x1) / 2, R = Pin * (a.Lcal - c) / a.Lcal, m = R * xx; if (xx > x0) { var xe = Math.min(xx, x1); m -= w * (xe - x0) * (xx - (x0 + xe) / 2); } Mm += m; }); best = Math.max(best, Mm); } } return best; }
+  var wW = 0.25 + 2 * hdf, overl = Math.max(wW, 0.5 + wW); // 2 roues de files voisines à 0,50 m
+  var pBc = 12 * D.bcF(2) / overl; // t par m de largeur par essieu de 12 t (2 roues voisines)
+  var MBc = dyn * Mmax([{ x0: 0, l: wW, P: pBc }, { x0: 1.5, l: wW, P: pBc }]);
+  var wMc = 1.0 + 2 * hdf, pMc = 55 / 6.10 / wMc; // t/m² sous une chenille
+  var MMc = dyn * Mmax([{ x0: 0, l: 6.10, P: pMc * 6.10 }]);
+  var MuD = Math.max(1.35 * Mg + gq * MBc, 1.35 * Mg + 1.35 * MMc), MsD = Math.max(Mg + 1.2 * MBc, Mg + MMc), dD = a.ed - cov - 0.008;
+  var VuD = 1.35 * gd * a.Lcal / 2 + Math.max(1.35 * dyn * pMc * Math.min(6.10, a.Lcal) * (1 - Math.min(6.10, a.Lcal) / (2 * a.Lcal)), gq * dyn * pBc * (1 + Math.max(0, 1 - 1.5 / a.Lcal)));
+  var dalB = brSlabBars(asReq(MuD, dD), 0.23 * dD * ft / fe * 1e4, MsD, a.ed, dD, fc, ssL, [12, 14, 16, 20], [0.20, 0.15, 0.125, 0.10]);
+  var dalR = brSlabBars(dalB ? dalB.A / 4 : 0, 0, 0, a.ed, dD, fc, ssL, [10, 12, 14], [0.20, 0.15]);
+  var dal = { g: gd, Mg: Mg, MBc: MBc, MMc: MMc, Mu: MuD, Ms: MsD, gov: 1.35 * MMc >= gq * MBc ? "Mc120" : "Bc", Au: asReq(MuD, dD), Amin: 0.23 * dD * ft / fe * 1e4, bars: dalB, rep: dalR, Vu: VuD, tau: VuD * PG / dD, tlim: 0.07 * fc / 1.5,
+    nAtt: Math.floor(a.bd / 0.5) + 1, ls14: 0.014 * fe / (4 * 0.6 * 2.25 * ft), nMain: dalB ? Math.round(a.bd / dalB.e) + 1 : 0 };
+  var tie = 0.4 * VuD, AsTie = tie * PG / fsu * 1e4; som.tie = tie; som.AsTie = AsTie; som.tieB = brSlabBars(AsTie, 0, 0, 0.3, 0.25, fc, ssL, [12], [0.20, 0.15]);
+  var ok = sELS.smax <= a.qels + 1e-9 && sELU.smax <= a.qelu + 1e-9 && renv >= 1.5 && gliss >= 1.5 && !!voileB && !!patB && !!talB && voile.tau <= 1.4 && sem.tau <= sem.tlim && !!ggB && !!wH && !!wV && !!dalB && dal.tau <= dal.tlim && sigP <= som.fcd;
+  return { Ka: Ka, H: H, hw: hw, tal: tal, GT: GT, Qd: Qd, gT: gT, qC: qC, qM: qM, hb: hb, armBr: armBr, xd: xd, W: W, Wsum: Wsum, Pa: Pa, Pq: Pq, stab: stab, sELS: sELS, sELU: sELU, renv: renv, gliss: gliss,
+    voile: voile, sem: sem, gg: gg, som: som, wing: wing, dal: dal, ok: ok, Mv: Mv };
 }
 
 window.SMBridge = { compute: brComputeAll, sigmaLim: brSigmaLim, barA: brBarA };

@@ -1903,6 +1903,160 @@
         : "Calculs établis conformément au Fascicule 61 titre II, au BAEL 91 révisé 99 et à l'EN 1992-1-1 § 5.8 pour le second ordre des fûts, à partir des données d'entrée indiquées dans la présente note. Note générée par StructuMate, plateforme d'ingénierie civile." };
   }
 
+  // ===== Pont : culée, murs en retour, sommier, dalle de transition =====
+  function cuSection(a, A) {
+    var v = A.voile, S = A.sem, hw = A.hw, Htot = A.H, sc = Math.min(330 / Htot, 64), X0 = 150, Y0 = 40, o = "";
+    function X(x) { return X0 + x * sc; } function Y(z) { return Y0 + (Htot - z) * sc; } // z depuis la base de la semelle
+    var xv0 = a.lp, xv1 = a.lp + a.ev, zt = a.hs + a.hv, xs0 = xv1 - a.bsom;
+    // remblai
+    o += '<rect x="' + X(xv1).toFixed(1) + '" y="' + Y(Htot).toFixed(1) + '" width="' + (A.tal * sc + 60).toFixed(1) + '" height="' + (hw * sc).toFixed(1) + '" fill="#f4ead2" stroke="none"/>';
+    o += T_(X(xv1) + A.tal * sc / 2 + 30, Y(a.hs + hw / 2), t("cu_fill"), "middle", "rf-dim");
+    o += T_(X(xv1) + A.tal * sc / 2 + 30, Y(a.hs + hw / 2) + 14, "γ = " + fmt(a.gam * T2K, 0) + " kN/m³ ; φ = " + fmt(a.phi, 0) + "°", "middle", "rf-dim");
+    o += R_(X(0), Y(a.hs), a.B * sc, a.hs * sc, RF.conc, RF.edge, 1.4) + R_(X(xv0), Y(zt), a.ev * sc, a.hv * sc, RF.conc, RF.edge, 1.4);
+    o += R_(X(xs0), Y(zt + a.hsom), a.bsom * sc, a.hsom * sc, RF.conc, RF.edge, 1.4) + R_(X(xv1 - a.egg), Y(Htot), a.egg * sc, a.hgg * sc, RF.conc, RF.edge, 1.4);
+    var zc = Htot - a.hrd - a.ed; o += R_(X(xv1), Y(zc), 0.15 * sc, 0.25 * sc, RF.conc, RF.edge, 1);
+    o += R_(X(xv1 + 0.15) - 0.15 * sc, Y(zc + a.ed), Math.min(a.Ld, 3) * sc, a.ed * sc, "#dfe5ec", RF.edge, 1.1);
+    o += T_(X(xv1) + Math.min(a.Ld, 3) * sc / 2, Y(zc + a.ed) - 4, t("cu_dalle"), "middle", "rf-dim");
+    o += R_(X(xs0 + a.bsom / 2) - 0.2 * sc, Y(zt + a.hsom) - 6, 0.4 * sc, 6, "#1c2430", "#1c2430", 1);
+    // aciers
+    var cv = a.cov * sc + 3;
+    o += L_(X(xv1) - cv, Y(a.hs) + 8, X(xv1) - cv, Y(zt) - 4, RF.main, 2.4) + L_(X(xv1) - cv, Y(a.hs) + 8, X(xv1) - cv - 22, Y(a.hs) + 8, RF.main, 2.4);
+    if (v.stop) o += L_(X(xv1) - cv - 4, Y(a.hs) + 10, X(xv1) - cv - 4, Y(a.hs + v.stop.zStop), "#d9822b", 2);
+    o += L_(X(xv0) + cv, Y(a.hs) + 8, X(xv0) + cv, Y(zt) - 4, "#2b6cb0", 1.8);
+    for (var z = a.hs + 0.3; z < zt; z += 0.6) o += L_(X(xv0) + cv, Y(z), X(xv1) - cv, Y(z), "#0e9f6e", 0.8);
+    o += L_(X(0) + 6, Y(0) - cv, X(a.B) - 6, Y(0) - cv, "#7c3aed", 2.2) + L_(X(0) + 6, Y(a.hs) + cv, X(a.B) - 6, Y(a.hs) + cv, "#0e9f6e", 2.2);
+    o += L_(X(xv1) - 4, Y(Htot) + 4, X(xv1) - 4, Y(zt + a.hsom) + 30, RF.main, 1.6) + L_(X(xv1 - a.egg) + 4, Y(Htot) + 4, X(xv1 - a.egg) + 4, Y(zt + a.hsom) + 24, "#2b6cb0", 1.4);
+    // repères
+    var lx = X(a.B) + 70, lab = [
+      ["① HA" + v.bars.phi + " e = " + cm(v.bars.e * (v.stop ? 2 : 1)) + " " + t("cu_back"), RF.main],
+      v.stop ? ["② HA" + v.bars.phi + " e = " + cm(v.bars.e * 2) + " " + t("cu_inter") + " " + m2(v.stop.zStop), "#d9822b"] : null,
+      ["③ HA" + v.front.phi + " e = " + cm(v.front.e) + " " + t("cu_front"), "#2b6cb0"],
+      ["④ HA" + v.hor.phi + " e = " + cm(v.hor.e) + " " + t("cu_hor"), "#0e9f6e"],
+      ["⑤ HA" + S.pat.phi + " e = " + cm(S.pat.e) + " " + t("py_bot") + " (" + t("cu_patin") + ")", "#7c3aed"],
+      ["⑥ HA" + S.tal.phi + " e = " + cm(S.tal.e) + " " + t("py_top") + " (" + t("cu_talon") + ")", "#0e9f6e"],
+      ["G1 HA" + A.gg.bars.phi + " e = " + cm(A.gg.bars.e) + " " + t("cu_gg"), RF.main]].filter(Boolean);
+    lab.forEach(function (l, k) { o += T_(lx, Y0 + 20 + k * 18, l[0], "start", "rf-lbl").replace('class="rf-lbl"', 'class="rf-lbl" style="fill:' + l[1] + '"'); });
+    o += dimH(X(0), X(a.lp), Y(0) + 18, m2(a.lp)) + dimH(X(xv0), X(xv1), Y(0) + 18, m2(a.ev)) + dimH(X(xv1), X(a.B), Y(0) + 18, m2(A.tal)) + dimH(X(0), X(a.B), Y(0) + 38, m2(a.B));
+    o += dimV(X(0) - 20, Y(Htot), Y(0), m2(Htot)) + dimV(X(0) - 60, Y(a.hs), Y(0), m2(a.hs)) + dimV(X(0) - 60, Y(zt), Y(a.hs), m2(a.hv)) + dimV(X(0) - 60, Y(zt + a.hsom), Y(zt), m2(a.hsom)) + dimV(X(0) - 60, Y(Htot), Y(zt + a.hsom), m2(a.hgg));
+    return rfSvg(lx + 330, Y(0) + 54, t("cu_sec_t"), o);
+  }
+  function cuVoileEp(a, A) {
+    var n = 40, xs = [], mu = [], ms = []; for (var k = 0; k <= n; k++) { var z = A.hw * k / n; xs.push(z); mu.push(A.Mv(z, "ELU") * T2K); ms.push(A.Mv(z, "ELS") * T2K); }
+    return '<div class="epures"><h3>' + esc(t("cu_ep_t")) + "</h3>" +
+      diagramSVG({ L: A.hw, segs: [{ x: xs, hi: ms, lo: ms }], supports: [0], fixed: [0], title: t("ep_M") + " — ELS", unit: "kN·m/m", down: true, color: "#1e5fa8" }) +
+      diagramSVG({ L: A.hw, segs: [{ x: xs, hi: mu, lo: mu }], supports: [0], fixed: [0], title: t("ep_M") + " — ELU", unit: "kN·m/m", down: true, color: "#1e5fa8" }) +
+      '<p class="small">' + esc(t("cu_ep_note")) + "</p></div>";
+  }
+  function cuPlans(a, A) {
+    var svgs = [], w = A.wing, hw = A.hw;
+    // mur en retour
+    var sc = Math.min(300 / hw, 420 / a.Lw1), X0 = 60, Y0 = 56, o = "";
+    function X(x) { return X0 + x * sc; } function Y(z) { return Y0 + (hw - z) * sc; }
+    var pts = [[0, 0], [a.Lw0, 0], [a.Lw0, a.zw], [a.Lw1, hw], [0, hw]];
+    o += '<polygon points="' + pts.map(function (p) { return X(p[0]).toFixed(1) + "," + Y(p[1]).toFixed(1); }).join(" ") + '" fill="' + RF.conc + '" stroke="' + RF.edge + '" stroke-width="1.4"/>';
+    o += R_(X(-0.3), Y(hw), 0.3 * sc, hw * sc, "#cfd6df", RF.edge, 1);
+    function Lw(z) { return z <= a.zw ? a.Lw0 : a.Lw0 + (z - a.zw) / (hw - a.zw) * (a.Lw1 - a.Lw0); }
+    for (var z = 0.1; z < hw; z += w.hB.e) o += L_(X(-0.2), Y(z), X(Lw(z) - 0.05), Y(z), RF.main, 0.8);
+    for (var x = 0.1; x < a.Lw1; x += w.vB.e * 2) { var z0 = x <= a.Lw0 ? 0 : a.zw + (x - a.Lw0) / (a.Lw1 - a.Lw0) * (hw - a.zw); o += L_(X(x), Y(z0) - 2, X(x), Y(hw) + 2, "#2b6cb0", 0.8); }
+    o += L_(X(0), Y(hw) + 5, X(a.Lw1 - 0.05), Y(hw) + 5, "#7c3aed", 2.4);
+    o += dimH(X(0), X(a.Lw1), Y(hw) - 14, m2(a.Lw1)) + dimH(X(0), X(a.Lw0), Y(0) + 16, m2(a.Lw0)) + dimV(X(a.Lw1) + 20, Y(hw), Y(0), m2(hw)) + dimV(X(a.Lw0) + 20, Y(a.zw), Y(0), m2(a.zw));
+    var lx = X(a.Lw1) + 60;
+    o += T_(lx, Y0 + 20, "① HA" + w.hB.phi + " e = " + cm(w.hB.e) + " " + t("cu_wh"), "start", "rf-lbl rf-red");
+    o += T_(lx, Y0 + 38, "② HA" + w.vB.phi + " e = " + cm(w.vB.e) + " " + t("cu_wv") + " " + m2(w.zVhalf) + ", " + t("cu_then") + " e = " + cm(w.vB.e * 2), "start", "rf-lbl rf-blue");
+    o += T_(lx, Y0 + 56, "③ " + t("cu_chain") + " " + w.nCh + " HA16", "start", "rf-lbl rf-purple");
+    o += T_(lx, Y0 + 74, t("cu_anch") + " : HA" + w.hB.phi + " ls = " + m2(w.lsH) + " ; HA" + w.vB.phi + " ls = " + m2(w.lsV), "start", "rf-lbl");
+    svgs.push(rfSvg(lx + 380, Y(0) + 34, t("cu_wing_t") + " (e = " + m2(a.ew) + ")", o));
+    // sommier + garde-grève + frettage
+    var s2 = 150 / (a.hsom + a.hgg), bx = 60, by = 30, m = A.som, g = A.gg; o = "";
+    var bw = a.bsom * s2, bh = a.hsom * s2, gw = a.egg * s2, gh = a.hgg * s2;
+    o += R_(bx + bw - gw, by, gw, gh, RF.conc, RF.edge, 1.3) + R_(bx, by + gh, bw, bh, RF.conc, RF.edge, 1.3);
+    o += R_(bx + 6, by + gh + 6, bw - 12, bh - 12, "none", "#2b6cb0", 1.3, 3);
+    for (var k = 0; k < m.nS; k++) { var cx = bx + 10 + (bw - 20) * k / (m.nS - 1); o += C_(cx, by + gh + 10, 2.8, RF.main) + C_(cx, by + gh + bh - 10, 2.8, RF.main); }
+    var fx = bx + bw / 2 - a.ap * s2 / 2; o += R_(fx, by + gh - 5, a.ap * s2, 5, "#1c2430", "#1c2430", 1);
+    for (k = 1; k <= 4; k++) o += L_(fx + 2, by + gh + k * 0.08 * s2, fx + a.ap * s2 - 2, by + gh + k * 0.08 * s2, "#d9822b", 1.6);
+    o += L_(bx + bw - 5, by + 4, bx + bw - 5, by + gh + 0.8 * s2, RF.main, 1.6) + L_(bx + bw - gw + 5, by + 4, bx + bw - gw + 5, by + gh + 0.6 * s2, "#2b6cb0", 1.4);
+    o += dimH(bx, bx + bw, by + gh + bh + 16, m2(a.bsom)) + dimV(bx - 12, by + gh, by + gh + bh, m2(a.hsom)) + dimV(bx + bw + 12, by, by + gh, m2(a.hgg));
+    var tx = bx + bw + 40;
+    [["S1/S2 " + m.nS + " HA" + m.phi + " " + t("py_top") + " / " + t("py_bot"), "rf-red"], ["S3 " + t("rf_skin") + " " + m.skinN + " HA12 / " + t("rf_face"), ""], ["S4 " + t("br_stirrups") + " HA" + m.phiSt + " " + m.legs + " " + t("py_legs") + " e = " + cm(m.st), "rf-blue"],
+     ["S5 " + t("cu_tie") + " HA12 e = " + cm(m.tieB.e), ""], ["S6 " + t("cu_fret") + " : 4 " + t("cu_frames") + " HA10", "rf-red"], ["G1 HA" + g.bars.phi + " e = " + cm(g.bars.e) + " " + t("cu_gg1"), "rf-red"], ["G2 HA12 e = 20 " + t("cu_gg2") + " ; G3 HA10 e = 20", "rf-blue"], ["G4 " + t("cu_att") + " HA14 e = 50", ""]]
+      .forEach(function (l, k) { o += T_(tx, by + 12 + k * 17, l[0], "start", "rf-lbl " + l[1]); });
+    svgs.push(rfSvg(tx + 330, by + gh + bh + 30, t("cu_som_t"), o, true));
+    // dalle de transition
+    var d = A.dal, s3 = 480 / a.Ld, dx0 = 50, dy0 = 30, dh = Math.max(16, a.ed * s3); o = "";
+    o += R_(dx0, dy0, a.Ld * s3, dh, RF.conc, RF.edge, 1.3) + L_(dx0 + 4, dy0 + dh - 4, dx0 + a.Ld * s3 - 4, dy0 + dh - 4, RF.main, 2.2) + L_(dx0 + 4, dy0 + 4, dx0 + a.Ld * s3 - 4, dy0 + 4, "#2b6cb0", 1.4);
+    o += L_(dx0 + 4, dy0 + dh - 4, dx0 + 4, dy0 + 4, RF.main, 2) + L_(dx0 + a.Ld * s3 - 4, dy0 + dh - 4, dx0 + a.Ld * s3 - 4, dy0 + 4, RF.main, 2);
+    for (k = 0; k < 24; k++) { var px = dx0 + 8 + (a.Ld * s3 - 16) * k / 23; o += C_(px, dy0 + dh - 8, 1.8, "#0e9f6e") + C_(px, dy0 + 8, 1.8, "#0e9f6e"); }
+    o += L_(dx0 - 30, dy0 + dh / 2, dx0 + 0.54 * s3, dy0 + dh / 2, "#7c3aed", 1.8);
+    o += dimH(dx0, dx0 + a.Ld * s3, dy0 + dh + 16, m2(a.Ld)) + dimH(dx0, dx0 + a.Lcal * s3, dy0 + dh + 34, t("cu_lcal") + " " + m2(a.Lcal));
+    o += T_(dx0 + a.Ld * s3 + 14, dy0 + dh - 2, "① HA" + d.bars.phi + " e = " + cm(d.bars.e) + " " + t("py_bot"), "start", "rf-lbl rf-red");
+    o += T_(dx0 + a.Ld * s3 + 14, dy0 + dh + 14, "② HA" + d.rep.phi + " e = " + cm(d.rep.e) + " " + t("br_long"), "start", "rf-lbl rf-green");
+    o += T_(dx0 + a.Ld * s3 + 14, dy0 + 6, "③④ HA12 e = 20 " + t("py_top"), "start", "rf-lbl rf-blue");
+    o += T_(dx0 + a.Ld * s3 + 14, dy0 + dh + 30, "G4 " + d.nAtt + " HA14 e = 50 (" + t("cu_att2") + ")", "start", "rf-lbl rf-purple");
+    svgs.push(rfSvg(dx0 + a.Ld * s3 + 330, dy0 + dh + 50, t("cu_dal_t") + " " + m2(a.bd) + " × " + m2(a.Ld) + " × " + m2(a.ed), o));
+    return rfWrap(svgs, t("cu_plan_note"), t("br_plans") + " — " + t("cu_title"));
+  }
+  function noteAbut(inp, a, A, figs) {
+    var en = lang === "en", Sx = [], v = A.voile, S = A.sem, g = A.gg, m = A.som, w = A.wing, d = A.dal, ft = 0.6 + 0.06 * inp.fc;
+    function tm(x) { return fmt(x * T2K, 1) + " kN·m/m"; } function tf(x) { return fmt(x * T2K, 1) + " kN/m"; } function bars(b) { return b ? "HA" + b.phi + " e = " + cm(b.e) + " (" + fmt(b.A, 1) + " cm²/m" + (b.ss ? " ; σs = " + fmt(b.ss, 0) + " MPa" : "") + ")" : "—"; }
+    Sx.push({ h: en ? "Presentation of the abutment" : "Présentation de la culée", rows: [
+      [en ? "Abutment" : "Culée", "", (en ? "length " : "longueur ") + m2(a.Lc) + " ; " + (en ? "height " : "hauteur ") + m2(A.H) + (en ? " from footing base" : " depuis la base de la semelle")],
+      [en ? "Footing" : "Semelle", "", m2(a.B) + " × " + m2(a.hs) + " ; " + (en ? "toe " : "patin ") + m2(a.lp) + " ; " + (en ? "heel " : "talon ") + m2(A.tal)],
+      [en ? "Wall" : "Voile", "", m2(a.ev) + " × " + m2(a.hv)], [en ? "Bearing shelf / ballast wall" : "Sommier / garde-grève", "", m2(a.bsom) + " × " + m2(a.hsom) + " ; " + m2(a.egg) + " × " + m2(a.hgg)],
+      [en ? "Wing walls" : "Murs en retour", "", "e = " + m2(a.ew) + " ; " + (en ? "length " : "longueur ") + m2(a.Lw0) + " → " + m2(a.Lw1) + " ; h = " + m2(A.hw)],
+      [en ? "Approach slab" : "Dalle de transition", "", m2(a.bd) + " × " + m2(a.Ld) + " × " + m2(a.ed)]] });
+    Sx.push({ h: en ? "Soil, materials and combinations" : "Sol, matériaux et combinaisons", rows: [
+      [en ? "Fill" : "Remblai", "γ ; φ ; Ka = tan²(π/4 − φ/2)", fmt(a.gam * T2K, 0) + " kN/m³ ; " + fmt(a.phi, 0) + "° ; " + fmt(A.Ka, 3)],
+      [en ? "Surcharge" : "Surcharge de remblai", "", fmt(a.q * T2K, 1) + " kN/m²"], [en ? "Foundation" : "Fondation", "", "q_adm ELS " + fmt(a.qels, 2) + " ; ELU " + fmt(a.qelu, 2) + " MPa ; tan δ = " + fmt(a.tand, 2)],
+      ["fc28 ; fe ; σs", "", fmt(inp.fc, 0) + " ; " + fmt(inp.fe, 0) + " ; " + fmt(brSigmaLimUI(inp), 1) + " MPa"],
+      ["ELU", "", "1,35 G + 1,35 P + 1,605 (Q + q + " + (en ? "braking" : "freinage") + ") ; 1,35 (G + P + Mc120)"], ["ELS", "", "G + P + 1,2 (Q + q + " + (en ? "braking" : "freinage") + ") ; G + P + Mc120"]] });
+    Sx.push({ h: en ? "Loads per metre of abutment" : "Charges par mètre de culée", rows: [
+      [en ? "Deck, permanent" : "Tablier, permanent", fmt(A.GT * T2K, 0) + " kN / " + m2(a.Lc), tf(A.gT)],
+      [en ? "Deck, traffic (A / Bc / Bt / Mc120)" : "Tablier, trafic (A / Bc / Bt / Mc120)", [A.Qd.A, A.Qd.Bc, A.Qd.Bt, A.Qd.Mc].map(function (x) { return fmt(x * T2K, 0); }).join(" / ") + " kN", tf(A.qC) + " (civil) ; " + tf(A.qM) + " (Mc120)"],
+      [en ? "Braking" : "Freinage", (en ? "arm " : "bras ") + m2(A.armBr), tf(A.hb)],
+      [en ? "Earth thrust" : "Poussée des terres", "Ka γ H² / 2", tf(A.Pa)], [en ? "Surcharge thrust" : "Poussée de la surcharge", "Ka q H", tf(A.Pq)],
+      [en ? "Self-weight + soil on heel" : "Poids propres + terres sur talon", "", tf(A.Wsum)]] });
+    var e1 = A.sELS, e2 = A.sELU;
+    Sx.push({ h: en ? "Stability" : "Stabilité", rows: [
+      ["ELS", "N = " + tf(e1.N) + " ; xr = " + m2(e1.xr) + (e1.xr >= a.B / 3 ? " ≥ B/3" : " < B/3 (" + (en ? "partial uplift" : "décollement partiel") + ")"), "σmax = " + fmt(e1.smax, 3) + " ≤ " + fmt(a.qels, 2) + " MPa"],
+      ["ELU", "N = " + tf(e2.N) + " ; xr = " + m2(e2.xr), "σmax = " + fmt(e2.smax, 3) + " ≤ " + fmt(a.qelu, 2) + " MPa"],
+      [en ? "Overturning" : "Renversement", en ? "G alone, about the toe" : "G seul, autour de l'arête du patin", fmt(A.renv, 2) + " ≥ 1,5"],
+      [en ? "Sliding" : "Glissement", "ΣV tan δ / ΣH", fmt(A.gliss, 2) + " ≥ 1,5"]] });
+    Sx.push({ h: en ? "Wall" : "Voile", rows: [
+      [en ? "Base moments" : "Moments en pied", "Ka γ h³/6 + Ka q h²/2 + H_fr × " + (en ? "arm" : "bras"), "Mu = " + tm(v.Mu) + " ; Ms = " + tm(v.Ms)],
+      ["A(ELU) ; Amin", "", fmt(v.Au, 1) + " ; " + fmt(v.Amin, 1) + " cm²/m"], [en ? "Back face" : "Face arrière", "", bars(v.bars)],
+      v.stop ? [en ? "Curtailment" : "Arrêt de barres", (en ? "half bars sufficient from z = " : "demi-section suffisante dès z = ") + m2(v.stop.z) + " + ls " + m2(v.stop.ls), (en ? "② stopped at " : "② arrêtées à ") + m2(v.stop.zStop)] : ["", "", ""],
+      [en ? "Front face / horizontals" : "Face avant / horizontales", "0,12 % / 0,15 % b e", bars(v.front) + " ; " + bars(v.hor)],
+      ["τu", "≤ 1,4 MPa", fmt(v.tau, 2) + " MPa"]], html: figs.ep });
+    Sx.push({ h: en ? "Footing" : "Semelle", rows: [
+      [en ? "Toe" : "Patin", "Mu = " + tm(S.MuP) + " ; Ms = " + tm(S.MsP), bars(S.pat)], [en ? "Heel" : "Talon", "Mu = " + tm(S.MuT) + " ; Ms = " + tm(S.MsT), bars(S.tal)],
+      ["As,min", "0,23 d ft28 / fe", fmt(S.Amin, 1) + " cm²/m"], [en ? "Distribution" : "Répartition", "", bars(S.long)],
+      ["τu", "≤ " + fmt(S.tlim, 2) + " MPa", fmt(S.tau, 2) + " MPa"], [en ? "Skin / chairs" : "Peau / chaises", "", S.skinN + " HA12 / " + (en ? "face" : "face") + " ; ≈ " + S.nCh]] });
+    Sx.push({ h: en ? "Ballast wall, bearing shelf and bursting" : "Garde-grève, sommier et frettage", rows: [
+      [en ? "Ballast wall" : "Garde-grève", (en ? "earth " : "terres ") + fmt(g.Mt * T2K, 1) + " ; " + (en ? "Bc wheel " : "roue Bc ") + fmt(g.Mbc * T2K, 1) + " ; " + (en ? "braking " : "freinage ") + fmt(g.Mf * T2K, 1) + " kN·m/m", "Mu = " + tm(g.Mu) + " ; " + bars(g.bars)],
+      [en ? "Bearing pressure" : "Pression sous plaque", "Vu / a² = " + fmt(m.Vu * T2K, 0) + " kN / " + m2(a.ap) + "²", fmt(m.sigP, 2) + " ≤ " + fmt(m.fcd, 1) + " MPa"],
+      [en ? "Bursting" : "Frettage", "F = 0,25 Vu (1 − a/b), b = " + m2(m.bF), fmt(m.F * T2K, 1) + " kN → " + fmt(m.AsF, 2) + " cm² ; " + (en ? "provided " : "posé ") + fmt(m.AsFp, 1) + " cm²"],
+      [en ? "Shelf bars" : "Aciers du sommier", "", m.nS + " HA16 " + (en ? "top and bottom" : "sup. et inf.") + " ; " + (en ? "skin " : "peau ") + m.skinN + " HA12 / " + (en ? "face" : "face")],
+      [en ? "Stirrups" : "Cadres", "At/st ≥ 0,4 b / fe = " + fmt(m.AtMin, 1) + " cm²/m", "HA" + m.phiSt + " " + m.legs + (en ? " legs" : " brins") + " e = " + cm(m.st) + " (" + fmt(m.At, 1) + " cm²/m)"],
+      [en ? "Corbel tie" : "Tirant du corbeau", "0,4 Ru = " + fmt(m.tie * T2K, 1) + " kN/m", fmt(m.AsTie, 2) + " cm²/m → " + bars(m.tieB)]] });
+    Sx.push({ h: en ? "Wing walls" : "Murs en retour", rows: [
+      [en ? "Horizontal bending" : "Flexion horizontale", (en ? "full thrust, z = " : "poussée totale, z = ") + m2(w.zMh), "Mu = " + tm(w.MhU) + " ; Ms = " + tm(w.MhS) + " ; " + bars(w.hB)],
+      [en ? "Vertical bending" : "Flexion verticale", en ? "50 % of the thrust" : "50 % de la poussée", "Mu = " + tm(w.MvU) + " ; Ms = " + tm(w.MvS) + " ; " + bars(w.vB)],
+      [en ? "Spacing doubled from" : "Espacement doublé à partir de", "", m2(w.zVhalf)], ["τu", "≤ 1,4 MPa", fmt(w.tau, 2) + " MPa"],
+      [en ? "Self-weight: top tie" : "Poids propre : chaînage en tête", "W = " + fmt(w.W * T2K, 0) + " kN ; xg = " + m2(w.xg) + " ; T = 1,35 W xg / 0,9 h", fmt(w.T * T2K, 0) + " kN → " + w.nCh + " HA16"]] });
+    Sx.push({ h: en ? "Approach slab" : "Dalle de transition", rows: [
+      [en ? "Model" : "Modèle", en ? "simply supported strip, span " : "poutre simple, portée ", m2(a.Lcal)],
+      ["g", "2,5 e + 2,2 × " + m2(a.hrd), fmt(d.g * T2K, 1) + " kN/m² ; Mg = " + tm(d.Mg)],
+      ["Bc / Mc120", en ? "45° spread, δ = 1,25" : "diffusion à 45°, δ = 1,25", tm(d.MBc) + " / " + tm(d.MMc)],
+      ["Mu ; Mser", "", tm(d.Mu) + " ; " + tm(d.Ms) + " (" + d.gov + ")"], [en ? "Main bars" : "Armatures principales", "A(ELU) = " + fmt(d.Au, 1) + " cm²/m", bars(d.bars)],
+      [en ? "Distribution" : "Répartition", "As / 4", bars(d.rep)], ["τu", "≤ " + fmt(d.tlim, 2) + " MPa", fmt(d.tau, 2) + " MPa"],
+      [en ? "Hinge to the shelf" : "Liaison au sommier", "", d.nAtt + " HA14 e = 0,50 m ; ls = " + m2(d.ls14)]] });
+    Sx.push({ h: en ? "Reinforcement drawings" : "Plans de ferraillage", html: figs.sec + figs.plans });
+    return { title: en ? "Girder bridge – abutment" : "Pont à poutres – culée", sections: Sx,
+      warn: en ? "Calculations carried out in accordance with Fascicule 61 titre II, Fascicule 62 titre V for foundations and BAEL 91 revised 99, based on the input data stated in this note. Note generated by StructuMate, civil engineering platform."
+        : "Calculs établis conformément au Fascicule 61 titre II, au Fascicule 62 titre V pour les fondations et au BAEL 91 révisé 99, à partir des données d'entrée indiquées dans la présente note. Note générée par StructuMate, plateforme d'ingénierie civile." };
+  }
+  function brSigmaLimUI(inp) { return window.SMBridge.sigmaLim(inp.fe, 0.6 + 0.06 * inp.fc, inp.fiss); }
+
   function viewCalc(el) {
     var dosages = [150, 250, 300, 350, 400];
     el.innerHTML =
@@ -2077,6 +2231,18 @@
         '<div class="form-row">' + field("pyQs", "py_qels", "0.30") + field("pyQu", "py_qelu", "0.45") + field("pyTd", "py_tand", "0.5") + field("pyFr", "py_Hfr", "294") + "</div>" +
         '<div class="form-row">' + field("pyW", "py_w", "1.25") + field("pyCv", "py_cov", "0.05") + field("pyPh", "py_phief", "1.1") + "</div>" +
         '<p class="small">' + esc(t("py_hint")) + "</p></div>" +
+        '<label class="check"><input type="checkbox" id="cuOn" checked> ' + esc(t("cu_on")) + "</label>" +
+        '<div id="cuBox"><h4>' + esc(t("cu_title")) + "</h4>" +
+        '<div class="form-row">' + field("cuLc", "cu_Lc", "11.40") + field("cuB", "cu_B", "5.00") + field("cuHs", "cu_hs", "1.30") + field("cuLp", "cu_lp", "2.10") + "</div>" +
+        '<div class="form-row">' + field("cuEv", "cu_ev", "0.80") + field("cuHv", "cu_hv", "6.40") + field("cuBs", "cu_bsom", "1.20") + field("cuHso", "cu_hsom", "1.20") + "</div>" +
+        '<div class="form-row">' + field("cuHg", "cu_hgg", "1.15") + field("cuEg", "cu_egg", "0.30") + field("cuAp", "cu_ap", "0.40") + field("cuCv", "py_cov", "0.05") + "</div>" +
+        '<div class="form-row">' + field("cuGam", "cu_gam", "18") + field("cuPhi", "cu_phi", "35") + field("cuQ", "cu_q", "10") + field("cuFr", "py_Hfr", "294") + "</div>" +
+        '<div class="form-row">' + field("cuQs", "py_qels", "0.45") + field("cuQu", "py_qelu", "0.675") + field("cuTd", "py_tand", "0.6") + "</div>" +
+        "<h4>" + esc(t("cu_wing_h")) + "</h4>" +
+        '<div class="form-row">' + field("cuEw", "cu_ew", "0.50") + field("cuLw1", "cu_Lw1", "6.00") + field("cuLw0", "cu_Lw0", "2.10") + field("cuZw", "cu_zw", "3.50") + "</div>" +
+        "<h4>" + esc(t("cu_dal_h")) + "</h4>" +
+        '<div class="form-row">' + field("cuLd", "cu_Ld", "5.00") + field("cuBd", "cu_bd", "8.50") + field("cuEd", "cu_ed", "0.30") + field("cuHrd", "cu_hrd", "0.60") + field("cuLcal", "cu_Lcal", "3.00") + "</div>" +
+        '<p class="small">' + esc(t("cu_hint")) + "</p></div>" +
         '<p class="small">' + esc(t("br_hint")) + "</p>" +
         '<button class="btn-primary" id="brGo" type="button">' + esc(t("compute")) + '</button><div class="result" id="brRes"></div></div>' +
 
@@ -2636,6 +2802,7 @@
     };
 
     // ----- Pont à poutres -----
+    document.getElementById("cuOn").onchange = function () { document.getElementById("cuBox").style.display = this.checked ? "" : "none"; };
     document.getElementById("pyOn").onchange = function () { document.getElementById("pyBox").style.display = this.checked ? "" : "none"; };
     document.getElementById("brGo").onclick = function () {
       var inp = { L: num("brL"), B: num("brB"), n: Math.round(num("brN")), e: num("brE"), h: num("brH"), b0: num("brB0"), hf: num("brHf"), erev: num("brRev"),
@@ -2650,6 +2817,15 @@
           !(pyInp.hb >= 0) || !(pyInp.hr >= 0) || !(pyInp.Hfr >= 0) || !(pyInp.wv >= 0) || !(pyInp.phief >= 0) || pyInp.Hc > 30;
         if (pb) return toast(t("invalid"));
         inp.pile = pyInp;
+      }
+      if (document.getElementById("cuOn").checked) {
+        var ca = { Lc: num("cuLc"), B: num("cuB"), hs: num("cuHs"), lp: num("cuLp"), ev: num("cuEv"), hv: num("cuHv"), bsom: num("cuBs"), hsom: num("cuHso"), hgg: num("cuHg"), egg: num("cuEg"), ap: num("cuAp"), cov: num("cuCv"),
+          gam: num("cuGam") / T2K, phi: num("cuPhi"), q: num("cuQ") / T2K, Hfr: num("cuFr") / T2K, qels: num("cuQs"), qelu: num("cuQu"), tand: num("cuTd"),
+          ew: num("cuEw"), Lw1: num("cuLw1"), Lw0: num("cuLw0"), zw: num("cuZw"), Ld: num("cuLd"), bd: num("cuBd"), ed: num("cuEd"), hrd: num("cuHrd"), Lcal: num("cuLcal") };
+        var cb = ["Lc", "B", "hs", "lp", "ev", "hv", "bsom", "hsom", "hgg", "egg", "ap", "cov", "gam", "phi", "qels", "qelu", "tand", "ew", "Lw1", "Lw0", "Ld", "bd", "ed", "Lcal"].some(function (k) { return !(ca[k] > 0); }) ||
+          !(ca.q >= 0) || !(ca.Hfr >= 0) || !(ca.zw >= 0) || !(ca.hrd >= 0) || ca.lp + ca.ev >= ca.B || ca.bsom < ca.egg || ca.bsom > ca.lp + ca.ev || ca.phi >= 50 || ca.zw >= ca.hv + ca.hsom + ca.hgg || ca.Lcal > ca.Ld || ca.ap >= ca.bsom || ca.egg >= 0.8 * ca.bsom + 0.2;
+        if (cb) return toast(t("invalid"));
+        inp.a = ca;
       }
       var bad = [inp.L, inp.B, inp.e, inp.h, inp.b0, inp.hf, inp.fc, inp.cover].some(function (v) { return !(v > 0); }) || !(inp.n >= 2 && inp.n <= 20) ||
         inp.L > 40 || inp.L < 4 || (inp.n - 1) * inp.e > inp.B || inp.b0 >= inp.e || inp.hf >= inp.h || inp.tg < 0 || inp.td < 0 || inp.B - inp.tg - inp.td < 3 || !(inp.erev >= 0) || !(inp.wtr >= 0) || !(inp.qtr >= 0);
@@ -2689,6 +2865,23 @@
                 [t("pv_verdict"), P.ok ? t("pv_ok") + " ✅" : t("pv_nok") + " ❌"]];
               var pel = rfWrap([pyElev(inp, P, p)], t("py_elev_note"), t("py_title")), pep = pyEpures(p, P), ppl = pyPlans(p, P);
               html += '<h3 class="py-h">' + esc(t("py_title")) + "</h3>" + resultTable(prow) + pel + pep + ppl + noteButtonL(notePile(inp, p, P, { ep: pep, plans: ppl, elev: pel }), t("br_note_pile"));
+            }
+          }
+          if (r.abut) {
+            var A = r.abut, ca2 = inp.a;
+            if (!A.voile.bars || !A.sem.pat || !A.sem.tal || !A.gg.bars || !A.wing.hB || !A.wing.vB || !A.dal.bars) { html += '<h3 class="py-h">' + esc(t("cu_title")) + '</h3><p class="small">⚠️ ' + esc(t("cu_fail")) + "</p>"; }
+            else {
+              var crow = [
+                [t("cu_r_stab"), "ELS " + fmt(A.sELS.smax, 3) + " ≤ " + fmt(ca2.qels, 2) + " · ELU " + fmt(A.sELU.smax, 3) + " ≤ " + fmt(ca2.qelu, 2) + " MPa"],
+                [t("py_r_stab"), fmt(A.renv, 2) + " / " + fmt(A.gliss, 2)],
+                [t("cu_r_voile"), "Mu " + fmt(A.voile.Mu * T2K, 0) + " kN·m/m — HA" + A.voile.bars.phi + " / " + fmt(A.voile.bars.e * 100, 0) + (A.voile.stop ? " (½ " + t("cu_stopat") + " " + m2(A.voile.stop.zStop) + ")" : "")],
+                [t("cu_r_sem"), t("cu_patin") + " HA" + A.sem.pat.phi + " / " + fmt(A.sem.pat.e * 100, 0) + " · " + t("cu_talon") + " HA" + A.sem.tal.phi + " / " + fmt(A.sem.tal.e * 100, 0)],
+                [t("cu_r_gg"), "HA" + A.gg.bars.phi + " / " + fmt(A.gg.bars.e * 100, 0) + " · " + t("cu_fret") + " " + fmt(A.som.AsF, 2) + " cm² → 4 " + t("cu_frames") + " HA10"],
+                [t("cu_r_wing"), "H : HA" + A.wing.hB.phi + " / " + fmt(A.wing.hB.e * 100, 0) + " · V : HA" + A.wing.vB.phi + " / " + fmt(A.wing.vB.e * 100, 0) + " · " + A.wing.nCh + " HA16 " + t("cu_chain").toLowerCase()],
+                [t("cu_r_dal"), "HA" + A.dal.bars.phi + " / " + fmt(A.dal.bars.e * 100, 1).replace(/[,.]0$/, "") + " · " + t("br_long") + " HA" + A.dal.rep.phi + " / " + fmt(A.dal.rep.e * 100, 0) + " (" + A.dal.gov + ")"],
+                [t("pv_verdict"), A.ok ? t("pv_ok") + " ✅" : t("pv_nok") + " ❌"]];
+              var csec = rfWrap([cuSection(ca2, A)], t("cu_sec_note"), t("cu_title")), cep = cuVoileEp(ca2, A), cpl = cuPlans(ca2, A);
+              html += '<h3 class="py-h">' + esc(t("cu_title")) + "</h3>" + resultTable(crow) + csec + cep + cpl + noteButtonL(noteAbut(inp, ca2, A, { ep: cep, plans: cpl, sec: csec }), t("br_note_abut"));
             }
           }
           showResult("brRes", html);
