@@ -1601,6 +1601,162 @@
         : "Calculs établis conformément au Fascicule 61 titre II (charges routières) et au BAEL 91 révisé 99 (béton armé), sur un modèle de portique plan fermé avec radier sur appuis élastiques, à partir des données d'entrée indiquées dans la présente note. Les caractéristiques du sol sont celles du rapport géotechnique du projet. Note générée par StructuMate, plateforme d'ingénierie civile." };
   }
 
+  // ===== Pont à poutres : dessins et note =====
+  var T2K = 9.81;
+  function brTM(v) { return fmt(v * T2K, 1) + " kN·m (" + fmt(v, 1) + " t·m)"; }
+  function brT(v) { return fmt(v * T2K, 1) + " kN (" + fmt(v, 1) + " t)"; }
+  function brCross(inp, r) {
+    var D = r.D, gi = r.gov, W = 680, sc = 600 / inp.B, X0 = 40, Yd = 190, out = "";
+    function X(y) { return X0 + y * sc; }
+    // η curve (K = n η) of the governing girder
+    var Kmax = 0; D.T.grid.forEach(function (y, k) { Kmax = Math.max(Kmax, Math.abs(D.T.tab[k][gi.i] * inp.n)); });
+    var ks = 60 / Kmax, base = 110, d = "";
+    D.T.grid.forEach(function (y, k) { d += (k ? " L" : "M") + X(y).toFixed(1) + "," + (base - D.T.tab[k][gi.i] * inp.n * ks).toFixed(1); });
+    out += L_(X(0), base, X(inp.B), base, RF.edge, 0.8) + P_(d, "#1e5fa8", 2);
+    out += T_(X(0), 36, t("br_K_curve") + " P" + (gi.i + 1) + " (K = n·η, max " + fmt(Kmax, 2) + ")", "start", "rf-lbl");
+    // deck
+    out += R_(X(0), Yd, inp.B * sc, inp.hf * sc * 2.2, "#cfd6df", RF.edge, 1);
+    D.T.girderY.forEach(function (y, k) {
+      out += R_(X(y) - inp.b0 * sc / 2, Yd + inp.hf * sc * 2.2, inp.b0 * sc, (inp.h - inp.hf) * sc * 2.2, k === gi.i ? "#f5b301" : "#cfd6df", RF.edge, 1);
+      out += T_(X(y), Yd + inp.h * sc * 2.2 + 14, "P" + (k + 1), "middle", "rf-dim");
+    });
+    out += R_(X(0), Yd - 10, inp.tg * sc, 10, "#e9e2d0", RF.edge, 0.8) + R_(X(inp.B - inp.td), Yd - 10, inp.td * sc, 10, "#e9e2d0", RF.edge, 0.8);
+    for (var vI = 0; vI <= D.nv; vI++) out += L_(X(D.lc0 + vI * D.v), Yd - 36, X(D.lc0 + vI * D.v), Yd - 4, RF.edge, 0.8, "4 3");
+    // governing placement (Mc120 or Bc)
+    var gm = gi.env.ELU.mc[14] >= gi.env.ELU.civ[14] ? "Mc" : "Bc";
+    if (gm === "Mc") { [0, 3.3].forEach(function (o) { out += R_(X(gi.Mc.s + o), Yd - 26, 1.0 * sc, 14, "#c0392b", "#7f1d1d", 1, 2); }); out += T_(X(gi.Mc.s + 2.15), Yd - 32, "Mc120", "middle", "rf-lbl rf-red"); }
+    else { for (var f = 0; f < gi.Bc.nf; f++) [0.25, 2.25].forEach(function (o) { var yw = gi.Bc.s + f * 2.5 + o; out += R_(X(yw) - 6, Yd - 26, 12, 14, "#c0392b", "#7f1d1d", 1, 2); }); out += T_(X(gi.Bc.s + 1.25 * gi.Bc.nf), Yd - 32, "Bc × " + gi.Bc.nf, "middle", "rf-lbl rf-red"); }
+    out += dimH(X(0), X(inp.B), Yd + inp.h * sc * 2.2 + 34, m2(inp.B));
+    return rfSvg(W, Yd + inp.h * sc * 2.2 + 50, t("br_cross_t"), out);
+  }
+  function brEpures(inp, r) {
+    var g = r.gov, xs = r.D.xs, h = '<div class="epures"><h3>' + esc(t("ep_title")) + " — P" + (g.i + 1) + "</h3>";
+    ["ELS", "ELU"].forEach(function (st) {
+      var M = g.env[st].M.map(function (v) { return v * T2K; }), V = g.env[st].V.map(function (v, k) { return (k <= xs.length / 2 ? 1 : -1) * v * T2K; });
+      h += diagramSVG({ L: inp.L, segs: [{ x: xs, hi: M, lo: M }], supports: [0, inp.L], title: t("ep_M") + " — " + st, unit: "kN·m", down: true, color: "#1e5fa8" });
+      h += diagramSVG({ L: inp.L, segs: [{ x: xs, hi: V, lo: V }], supports: [0, inp.L], title: t("ep_T") + " — " + st, unit: "kN", down: false, color: "#d9822b", ends: true });
+    });
+    return h + '<p class="small">' + esc(t("br_ep_note")) + "</p></div>";
+  }
+  function brBeamPlan(inp, r) {
+    var b = r.beam, L = inp.L, W = 700, sc = 560 / L, X0 = 70, Y0 = 70, H = 90, out = "", svgs = [];
+    out += R_(X0, Y0, L * sc, H, RF.conc, RF.edge, 1.4) + R_(X0, Y0, L * sc, H * inp.hf / inp.h, "#dfe5ec", RF.edge, 1);
+    out += P_("M" + (X0) + "," + (Y0 + H) + " l-8,12 l16,0 Z", RF.ink, 1, RF.ink) + P_("M" + (X0 + L * sc) + "," + (Y0 + H) + " l-8,12 l16,0 Z", RF.ink, 1, RF.ink);
+    // layers
+    var yb = Y0 + H - 8, nLay = b.lay.layers.length;
+    for (var j = 0; j < nLay; j++) {
+      var yy = yb - j * 7;
+      // bars of this layer that stop: determine stop for this layer from stops list (pairs removed from top layer downwards)
+      out += L_(X0 + 6, yy, X0 + L * sc - 6, yy, RF.main, 2);
+    }
+    // stops markers
+    var rem = b.n, k = 0;
+    b.stops.forEach(function (s, idx) {
+      var x1 = X0 + s.xstop * sc, x2 = X0 + (L - s.xstop) * sc, yy = Y0 + H + 22 + idx * 14;
+      out += L_(x1, yy, x2, yy, RF.main, 2) + L_(x1, yy - 4, x1, yy + 4, RF.main, 1.5) + L_(x2, yy - 4, x2, yy + 4, RF.main, 1.5);
+      out += T_(x2 + 6, yy + 4, "2 HA" + b.phi + " — " + t("br_stop") + " " + fmt(s.xstop, 2) + " m", "start", "rf-lbl rf-red");
+    });
+    var yF = Y0 + H + 22 + b.stops.length * 14;
+    out += L_(X0 + 2, yF, X0 + L * sc - 2, yF, RF.main, 2.6) + T_(X0 + L * sc + 6, yF + 4, b.nSup + " HA" + b.phi + " " + t("br_filantes"), "start", "rf-lbl rf-red");
+    // stirrups zones
+    var zone = Math.min(L / 4, 3.0), s1 = b.shear.sup.s, s2 = b.shear.mid.s;
+    for (var x = 0.05; x < L; ) { var xx = X0 + x * sc; out += L_(xx, Y0 + 4, xx, Y0 + H - 4, RF.stir, 0.9); x += (x < zone || x > L - zone) ? s1 : s2; }
+    out += L_(X0 + 4, Y0 + 12, X0 + L * sc - 4, Y0 + 12, RF.sec, 1.6, "6 4");
+    out += T_(X0, Y0 - 10, t("br_stirrups") + " HA10 : e = " + cm(s1) + " (" + t("br_near_sup") + " " + m2(zone) + ") / " + cm(s2), "start", "rf-lbl rf-green");
+    out += dimH(X0, X0 + L * sc, yF + 26, m2(L));
+    svgs.push(rfSvg(W + 120, yF + 40, t("br_elev"), out));
+    // sections
+    function tsec(title, nb, mid) {
+      var Wt = 330, s2c = 150 / Math.max(inp.e, inp.h), bx = 40 + (150 - inp.e * s2c) / 2, by = 34, o = "";
+      var fw = inp.e * s2c, fh = inp.hf * s2c, ww = inp.b0 * s2c, wh = (inp.h - inp.hf) * s2c, wx = bx + (fw - ww) / 2;
+      o += R_(bx, by, fw, fh, RF.conc, RF.edge, 1.2) + R_(wx, by + fh, ww, wh, RF.conc, RF.edge, 1.2);
+      o += R_(wx + 3, by + 3, ww - 6, fh + wh - 6, "none", RF.stir, 1.4, 2);
+      var lay = mid ? b.lay.layers : [b.nSup >= 4 ? 4 : b.nSup].concat(b.nSup > 4 ? [b.nSup - 4] : []);
+      var r0 = Math.max(2.5, b.phi / 1000 * s2c / 2);
+      lay.forEach(function (cnt, j) { for (var q = 0; q < cnt; q++) { var cx = wx + 8 + (ww - 16) * (cnt === 1 ? 0.5 : q / (cnt - 1)); o += C_(cx, by + fh + wh - 8 - j * (2 * r0 + 3), r0, RF.main); } });
+      for (var q2 = 1; q2 <= b.skin.n; q2++) { var yy2 = by + fh + 6 + (wh - 30) * q2 / (b.skin.n + 1); o += C_(wx + 6, yy2, 2.2, "#7c3aed") + C_(wx + ww - 6, yy2, 2.2, "#7c3aed"); }
+      o += C_(wx + 8, by + fh + 6, 2.6, RF.sec) + C_(wx + ww - 8, by + fh + 6, 2.6, RF.sec);
+      var lx = bx + fw + 12;
+      o += T_(lx, by + fh + wh - 6, (mid ? b.n : b.nSup) + " HA" + b.phi, "start", "rf-lbl rf-red");
+      o += T_(lx, by + fh + wh / 2 - 4, b.skin.n + " HA10 / " + t("rf_face") + " (" + t("rf_skin") + ")", "start", "rf-lbl rf-purple");
+      o += T_(lx, by + fh + 10, "2 HA12 " + t("br_hangers"), "start", "rf-lbl rf-blue");
+      o += T_(lx, by + fh + wh / 2 + 18, t("br_stirrups") + " HA10", "start", "rf-lbl rf-green");
+      o += dimH(bx, bx + fw, by + fh + wh + 16, m2(inp.e)) + dimV(bx - 10, by, by + fh + wh, m2(inp.h));
+      return rfSvg(Wt + 150, by + fh + wh + 30, title, o, true);
+    }
+    svgs.push(tsec(t("br_secA"), b.n, true));
+    svgs.push(tsec(t("br_secB"), b.nSup, false));
+    // hourdis
+    var s = r.slab, Wh = 640, sc3 = 420 / (2 * inp.e), hx = 90, hy = 40, ho = "";
+    var thk = Math.max(18, inp.hf * sc3);
+    ho += R_(hx, hy, 2 * inp.e * sc3, thk, RF.conc, RF.edge, 1.2);
+    [0, 1, 2].forEach(function (k2) { var cx = hx + k2 * inp.e * sc3; ho += R_(cx - inp.b0 * sc3 / 2, hy + thk, inp.b0 * sc3, 60, RF.conc, RF.edge, 1.2); });
+    ho += L_(hx, hy + thk - 6, hx + 2 * inp.e * sc3, hy + thk - 6, RF.main, 2) + L_(hx, hy + 6, hx + 2 * inp.e * sc3, hy + 6, RF.main, 2);
+    for (var q3 = 0; q3 <= 10; q3++) { var xq = hx + 6 + (2 * inp.e * sc3 - 12) * q3 / 10; ho += C_(xq, hy + thk - 10, 2, RF.sec) + C_(xq, hy + 10, 2, RF.sec); }
+    ho += T_(hx + 2 * inp.e * sc3 + 10, hy + thk - 2, "H1 " + dlBars(s.tr.bars) + " " + t("br_inf"), "start", "rf-lbl rf-red");
+    ho += T_(hx + 2 * inp.e * sc3 + 10, hy + 8, "H2 " + dlBars(s.ap.bars) + " " + t("br_sup"), "start", "rf-lbl rf-red");
+    ho += T_(hx + 2 * inp.e * sc3 + 10, hy + 26, "H3/H4 " + dlBars(s.rep) + " " + t("br_long"), "start", "rf-lbl rf-blue");
+    ho += dimH(hx, hx + inp.e * sc3, hy + thk + 76, m2(inp.e));
+    svgs.push(rfSvg(Wh + 140, hy + thk + 90, t("br_slab_t"), ho));
+    return rfWrap(svgs, t("br_plan_note"), t("br_plans"));
+  }
+  function noteBridge(inp, r, figs) {
+    var en = lang === "en", D = r.D, g = r.gov, b = r.beam, s = r.slab, S = [];
+    S.push({ h: en ? "Presentation of the structure" : "Présentation de l'ouvrage", rows: [
+      [en ? "Deck" : "Tablier", "", (en ? "simply supported span of " : "travée isostatique de ") + fmt(inp.L, 2) + " m ; " + (en ? "width " : "largeur ") + fmt(inp.B, 2) + " m ; " + inp.n + (en ? " girders" : " poutres")],
+      [en ? "Girder" : "Poutre", "", (en ? "web " : "âme ") + fmt(inp.b0, 2) + " × " + fmt(inp.h - inp.hf, 2) + " m ; " + (en ? "slab " : "hourdis ") + fmt(inp.e, 2) + " × " + fmt(inp.hf, 2) + " m ; h = " + fmt(inp.h, 2) + " m ; " + (en ? "spacing " : "entraxe ") + fmt(inp.e, 2) + " m"],
+      [en ? "Cross profile" : "Profil en travers", "", (en ? "carriageway " : "chaussée ") + fmt(D.lc1 - D.lc0, 2) + " m (" + D.nv + " × " + fmt(D.v, 2) + " m) ; " + (en ? "footways " : "trottoirs ") + fmt(inp.tg, 2) + " / " + fmt(inp.td, 2) + " m"],
+      [en ? "Surfacing" : "Revêtement", "", fmt(inp.erev * 100, 0) + " cm × 22 kN/m³"]] });
+    var ft = 0.6 + 0.06 * inp.fc;
+    S.push({ h: en ? "Materials, codes and combinations" : "Matériaux, règlements et combinaisons", rows: [
+      [en ? "Codes" : "Règlements", "", "BAEL 91 mod. 99 ; Fascicule 61 titre II"],
+      ["fc28 ; ft28 ; fbu", "", fmt(inp.fc, 0) + " ; " + fmt(ft, 2) + " ; " + fmt(0.85 * inp.fc / 1.5, 2) + " MPa"],
+      ["fe ; fsu", "", fmt(inp.fe, 0) + " ; " + fmt(inp.fe / 1.15, 0) + " MPa"],
+      ["σs (ELS)", inp.fiss === "fp_oa" ? "110 √(η ft28)" : "BAEL", fmt(b.ssL, 1) + " MPa ; σbc = " + fmt(b.sbcL, 1) + " MPa"],
+      [en ? "Cover" : "Enrobage", "", fmt(inp.cover * 100, 0) + " cm"],
+      ["ELU", "", "1,35 G + 1,5 Q (1,35 Mc120)"], ["ELS", "", "G + 1,2 Q (G + Mc120)"]] });
+    S.push({ h: en ? "Traffic loads (Fascicule 61 titre II)" : "Charges d'exploitation (Fascicule 61 titre II)", rows: [
+      [en ? "Class / lanes" : "Classe / voies", "", D.cls + " / " + D.nv + " × " + fmt(D.v, 2) + " m ; a2 = " + fmt(D.a2, 3)],
+      ["A(l) = 2,30 + 360 / (L + 12)", "L = " + fmt(inp.L, 2) + " m", fmt(D.Al * T2K, 2) + " kN/m²"],
+      ["Bc", "6 / 12 / 12 t ; 4,50 + 1,50 m", "bc = " + fmt(g.Bc.bc, 2) + " ; δ = " + fmt(g.Bc.d, 3)],
+      ["Bt", "2 × 16 t ; 1,35 m", "δ = " + fmt(g.Bt.d, 3)], ["Br", "10 t", "δ = " + fmt(g.Br.d, 3)],
+      ["Mc120", "110 t ; 2 × 6,10 × 1,00 m ; " + (en ? "spacing" : "entraxe") + " 3,30 m", "δ = " + fmt(g.Mc.d, 3)],
+      [en ? "Footway load (girders)" : "Surcharge de trottoir (poutres)", "", fmt(inp.qtr * T2K, 2) + " kN/m²"],
+      ["δ = 1 + 0,4/(1+0,2L) + 0,6/(1+4G/S)", "G = " + fmt(D.Gdeck * T2K, 0) + " kN", ""]] });
+    S.push({ h: en ? "Transverse distribution" : "Répartition transversale", text: (en ? "Harmonic method of Guyon-Massonnet applied to discrete girders: the slab is a transverse continuous beam (D = E hf³/12) supported by the girders (vertical stiffness EI (π/L)⁴ and torsional stiffness GJ (π/L)²). Bracing parameter θ = " : "Méthode harmonique de Guyon-Massonnet appliquée aux poutres discrètes : le hourdis est une poutre transversale continue (D = E hf³/12) appuyée sur les poutres (raideur verticale EI (π/L)⁴ et raideur de torsion GJ (π/L)²). Paramètre d'entretoisement θ = ") + fmt(D.T.theta, 3) + ", " + (en ? "torsion parameter α = " : "paramètre de torsion α = ") + fmt(D.T.alpha, 3) + ". " + (en ? "Each system is moved across the carriageway to maximise the share of each girder." : "Chaque système est déplacé transversalement sur la chaussée pour maximiser la part de chaque poutre."),
+      table: { head: [en ? "Girder" : "Poutre", "y (m)", "G (kN/m)", "A", "Bc", "Bt", "Mc120", "M ELS (kN·m)", "M ELU (kN·m)"],
+        rows: D.girders.map(function (q) { return ["P" + (q.i + 1), fmt(q.y, 2), fmt(q.g * T2K, 1), fmt(q.A.K, 3), fmt(q.Bc.T * q.Bc.bc, 3), fmt(q.Bt.T, 3), fmt(q.Mc.T, 3), fmt(q.Mmid.ELS * T2K, 0), fmt(q.Mmid.ELU * T2K, 0)]; }) }, html: figs.cross });
+    S.push({ h: (en ? "Internal forces of the governing girder P" : "Sollicitations de la poutre la plus chargée P") + (g.i + 1), rows: [
+      ["M G", "g L² / 8", brTM(g.MG[14])],
+      ["M A / Bc / Bt / Br / Mc120", "", [g.sysM.A, g.sysM.Bc, g.sysM.Bt, g.sysM.Br, g.sysM.Mc].map(function (a) { return fmt(a[14] * T2K, 0); }).join(" / ") + " kN·m"],
+      ["M ELS (civil / Mc120)", "", fmt(g.env.ELS.civ[14] * T2K, 0) + " / " + fmt(g.env.ELS.mc[14] * T2K, 0) + " kN·m"],
+      ["M ELU (civil / Mc120)", "", fmt(g.env.ELU.civ[14] * T2K, 0) + " / " + fmt(g.env.ELU.mc[14] * T2K, 0) + " kN·m"],
+      [en ? "Design moments" : "Moments de calcul", "", "Mser = " + brTM(g.Mmid.ELS) + " ; Mu = " + brTM(g.Mmid.ELU)],
+      [en ? "Support shear (ULS)" : "Effort tranchant sur appui (ELU)", "", brT(g.V0.ELU)]], html: figs.ep });
+    S.push({ h: (en ? "Girder reinforcement" : "Ferraillage de la poutre"), rows: [
+      [en ? "Effective depth" : "Hauteur utile", "d = h − y(G aciers)", fmt(b.d, 3) + " m"],
+      ["Mtu = b hf fbu (d − hf/2)", "", fmt(b.Mtu * 1000, 0) + " kN·m → " + (b.tableOk ? (en ? "neutral axis in the flange" : "axe neutre dans la table") : (en ? "T-section" : "section en T"))],
+      ["μ ; α", "", fmt(b.mu, 4) + " ; " + fmt(b.alpha, 4)], ["A(ELU)", "", fmt(b.Aelu * 1e4, 2) + " cm²"],
+      ["A(ELS)", "σs ≤ " + fmt(b.ssL, 1) + " MPa", fmt(b.Aels * 1e4, 2) + " cm²"], ["Amin = 0,23 b0 d ft28 / fe", "", fmt(b.Amin * 1e4, 2) + " cm²"],
+      [en ? "Adopted" : "Retenu", "", b.n + " HA" + b.phi + " (" + b.lay.layers.join(" + ") + ") = " + fmt(b.A * 1e4, 2) + " cm²"],
+      [en ? "SLS stresses" : "Contraintes ELS", "", "x = " + fmt(b.els.x * 100, 1) + " cm ; σbc = " + fmt(b.els.sbc, 1) + " MPa ; σs = " + fmt(b.els.ss, 0) + " MPa"],
+      ["τu = Vu / (b0 d)", "≤ min(0,15 fc28/γb ; 4 MPa)", fmt(b.shear.tau, 2) + " ≤ " + fmt(b.shear.lim, 2) + " MPa"],
+      [en ? "Stirrups" : "Cadres", "At/st ≥ (τu − " + (inp.reprise !== false ? "0" : "0,3 ft28") + ") b0 / (0,9 fe/γs)", "HA10 2 " + (en ? "legs" : "brins") + " : " + cm(b.shear.sup.s) + " / " + cm(b.shear.mid.s)],
+      [en ? "Skin bars" : "Armatures de peau", "3 cm²/m × " + fmt(inp.h - inp.hf, 2) + " m", b.skin.n + " HA10 / " + (en ? "face" : "face")],
+      [en ? "Bars to supports" : "Barres sur appui", "As ≥ Vu γs / fe = " + fmt(b.AreqSup * 1e4, 2) + " cm²", b.nSup + " HA" + b.phi + " = " + fmt(b.Asup * 1e4, 2) + " cm²"],
+      [en ? "Anchorage" : "Ancrage", "ls = φ fe / (4 τs)", fmt(b.ls, 2) + " m"]].concat(b.stops.map(function (q) { return [(en ? "Stop of 2 bars (" : "Arrêt de 2 barres (") + q.nAfter + (en ? " remain)" : " restantes)"), (en ? "shifted envelope 0,8 h, + ls" : "courbe décalée de 0,8 h, + ls"), fmt(q.xstop, 2) + (en ? " m from supports" : " m des appuis")]; })) });
+    S.push({ h: en ? "Deck slab" : "Hourdis transversal", rows: [
+      [en ? "Design span" : "Portée de calcul", "e − b0 + hf", fmt(s.Lh, 2) + " m"], ["g", "", fmt(s.g * T2K, 2) + " kN/m²"],
+      ["M0 (Bc / 2 Bc / Br / Mc120)", "δ = 1,25 ; b = u + 0,5 L", s.cases.map(function (c) { return fmt(c.M0 * T2K, 1); }).join(" / ") + " kN·m/m"],
+      [en ? "Span / support" : "Travée / appui", "0,8 M0 / 0,5 M0", fmt(s.M.tr.u * T2K, 1) + " / " + fmt(s.M.ap.u * T2K, 1) + " kN·m/m (ELU)"],
+      [en ? "Bars" : "Armatures", "", "H1 " + dlBars(s.tr.bars) + " (σs = " + fmt(s.tr.bars.ss, 0) + " MPa) ; H2 " + dlBars(s.ap.bars) + " ; H3/H4 " + dlBars(s.rep)],
+      ["τu", "≤ 0,07 fc28 / γb", fmt(s.tau, 2) + " ≤ " + fmt(s.tlim, 2) + " MPa"]] });
+    S.push({ h: en ? "Reinforcement drawings" : "Plans de ferraillage", html: figs.plans });
+    return { title: (en ? "Girder bridge – deck " : "Pont à poutres – tablier ") + fmt(inp.L, 2) + " m", sections: S,
+      warn: en ? "Calculations carried out in accordance with Fascicule 61 titre II (traffic loads) and BAEL 91 revised 99, with transverse distribution by the harmonic method of Guyon-Massonnet, based on the input data stated in this note. Note generated by StructuMate, civil engineering platform."
+        : "Calculs établis conformément au Fascicule 61 titre II (charges routières) et au BAEL 91 révisé 99, avec répartition transversale par la méthode harmonique de Guyon-Massonnet, à partir des données d'entrée indiquées dans la présente note. Note générée par StructuMate, plateforme d'ingénierie civile." };
+  }
+
   function viewCalc(el) {
     var dosages = [150, 250, 300, 350, 400];
     el.innerHTML =
@@ -1754,6 +1910,21 @@
         "</div>" +
         '<p class="small">' + esc(t("pi_hint")) + "</p>" +
         '<button class="btn-primary" id="piGo" type="button">' + esc(t("compute")) + '</button><div class="result" id="piRes"></div></div>' +
+
+      // Pont à poutres
+      '<div class="card"><h2>🌁 ' + esc(t("c_br_t")) + "</h2><p>" + esc(t("c_br_d")) + "</p>" +
+        "<h4>" + esc(t("dl_geo")) + "</h4>" +
+        '<div class="form-row">' + field("brL", "br_L", "14") + field("brB", "br_B", "10.04") + field("brN", "br_n", "10") + field("brE", "br_e", "1.08") + "</div>" +
+        '<div class="form-row">' + field("brH", "br_h", "1.00") + field("brB0", "br_b0", "0.32") + field("brHf", "br_hf", "0.23") + field("brRev", "br_rev", "0.08") + "</div>" +
+        '<div class="form-row">' + field("brTg", "br_tg", "1.25") + field("brTd", "br_td", "1.25") + field("brWtr", "br_wtr", "11.4") + field("brQtr", "br_qtr", "1.5") + "</div>" +
+        "<h4>" + esc(t("dl_mat")) + "</h4>" +
+        '<div class="form-row">' + field("brFc", "pi_fc", "30") +
+          '<label for="brFe">' + esc(t("fd_fe")) + '<select id="brFe"><option value="500" selected>HA Fe E500</option><option value="400">HA Fe E400</option></select></label>' +
+          '<label for="brFi">' + esc(t("dl_fiss")) + '<select id="brFi"><option value="fp_oa" selected>' + esc(t("br_fp_oa")) + '</option><option value="fp">' + esc(t("dl_fp")) + " (BAEL 99)</option><option value=\"ftp\">" + esc(t("dl_ftp")) + "</option></select></label>" +
+          field("brCv", "dl_cover", "0.03") + "</div>" +
+        '<label class="check"><input type="checkbox" id="brRp" checked> ' + esc(t("br_reprise")) + "</label>" +
+        '<p class="small">' + esc(t("br_hint")) + "</p>" +
+        '<button class="btn-primary" id="brGo" type="button">' + esc(t("compute")) + '</button><div class="result" id="brRes"></div></div>' +
 
       // Dalot
       '<div class="card"><h2>🌉 ' + esc(t("c_dl_t")) + "</h2><p>" + esc(t("c_dl_d")) + "</p>" +
@@ -2308,6 +2479,40 @@
       var pdr = drawPile({ D: num("piD"), L: num("piL"), bars: r.bars, cage: cage, n: r.n });
       html += pdr + noteButton(notePiles({ N: num("piN"), D: num("piD"), L: num("piL"), qp: num("piQp"), qs: num("piQs"), Fp: num("piFp"), Fs: num("piFs"), fc: num("piFc") }, r, cage, pdr));
       showResult("piRes", html);
+    };
+
+    // ----- Pont à poutres -----
+    document.getElementById("brGo").onclick = function () {
+      var inp = { L: num("brL"), B: num("brB"), n: Math.round(num("brN")), e: num("brE"), h: num("brH"), b0: num("brB0"), hf: num("brHf"), erev: num("brRev"),
+        tg: num("brTg"), td: num("brTd"), wtr: num("brWtr") / T2K, qtr: num("brQtr") / T2K, fc: num("brFc"), fe: num("brFe"), fiss: document.getElementById("brFi").value, cover: num("brCv"),
+        reprise: document.getElementById("brRp").checked };
+      var bad = [inp.L, inp.B, inp.e, inp.h, inp.b0, inp.hf, inp.fc, inp.cover].some(function (v) { return !(v > 0); }) || !(inp.n >= 2 && inp.n <= 20) ||
+        inp.L > 40 || inp.L < 4 || (inp.n - 1) * inp.e > inp.B || inp.b0 >= inp.e || inp.hf >= inp.h || inp.tg < 0 || inp.td < 0 || inp.B - inp.tg - inp.td < 3 || !(inp.erev >= 0) || !(inp.wtr >= 0) || !(inp.qtr >= 0);
+      if (bad) return toast(t("invalid"));
+      var btn = document.getElementById("brGo"), box = document.getElementById("brRes"); btn.disabled = true;
+      box.innerHTML = '<p class="small">⏳ ' + esc(t("br_computing")) + "</p>"; box.classList.add("show");
+      setTimeout(function () {
+        try {
+          var r = window.SMBridge.compute(inp), g = r.gov, b = r.beam, s = r.slab;
+          if (b.ok === false && !b.n) { showResult("brRes", '<p class="small">⚠️ ' + esc(t("br_fail")) + "</p>"); return; }
+          var rows = [
+            [t("dl_class"), r.D.cls + " — " + r.D.nv + " × " + fmt(r.D.v, 2) + " m"],
+            [t("br_theta"), "θ = " + fmt(r.D.T.theta, 3) + " ; α = " + fmt(r.D.T.alpha, 3)],
+            [t("br_gov"), "P" + (g.i + 1) + " (y = " + fmt(g.y, 2) + " m)"],
+            [t("br_Ms"), brTM(g.Mmid.ELS)], [t("br_Mu"), brTM(g.Mmid.ELU)], [t("br_Vu"), brT(g.V0.ELU)],
+            [t("br_bars"), b.n + " HA" + b.phi + " (" + b.lay.layers.join(" + ") + ") = " + fmt(b.A * 1e4, 1) + " cm² — σs " + fmt(b.els.ss, 0) + " ≤ " + fmt(b.ssL, 0) + " MPa ✅"],
+            [t("br_stirr"), "HA10 : " + cm(b.shear.sup.s) + " / " + cm(b.shear.mid.s) + " — τu " + fmt(b.shear.tau, 2) + " ≤ " + fmt(b.shear.lim, 2) + " MPa" + (b.shear.ok ? " ✅" : " ❌")],
+            [t("br_skin"), b.skin.n + " HA10 / " + t("rf_face")],
+            [t("br_stops"), b.stops.map(function (q) { return fmt(q.xstop, 2) + " m"; }).join(" · ") + " (" + b.nSup + " HA" + b.phi + " " + t("br_filantes") + ")"],
+            [t("br_slab"), "H1 " + dlBars(s.tr.bars) + " · H2 " + dlBars(s.ap.bars) + " · " + t("br_long") + " " + dlBars(s.rep)],
+            [t("pv_verdict"), r.ok ? t("pv_ok") + " ✅" : t("pv_nok") + " ❌"]
+          ];
+          var cross = rfWrap([brCross(inp, r)], t("br_cross_note"), t("br_cross_box")), ep = brEpures(inp, r), plans = brBeamPlan(inp, r);
+          var html = resultTable(rows) + cross + ep + plans + noteButton(noteBridge(inp, r, { cross: cross, ep: ep, plans: plans }));
+          showResult("brRes", html);
+        } catch (e) { console.error(e); toast(t("invalid")); }
+        finally { btn.disabled = false; }
+      }, 30);
     };
 
     // ----- Dalot -----

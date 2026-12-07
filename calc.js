@@ -1411,3 +1411,266 @@ function dalotCompute(inp) {
 
 window.SMDalot = { compute: dalotCompute, coefs: f61Coefs, sigmaSlim: sigmaSlim, barArea: dalBarArea };
 })();
+
+// ===== Ponts à poutres BA : tablier =====
+(function () {
+// ===== Pont à poutres BA : tablier (répartition transversale harmonique type Guyon-Massonnet, Fascicule 61, BAEL) =====
+// unités : t, m (sorties converties en kN si besoin)
+function brSolveSym(K, F) { // dense Gaussian elimination with partial pivoting
+  var n = F.length, M = K.map(function (r) { return r.slice(); }), b = F.slice();
+  for (var c = 0; c < n; c++) {
+    var p = c; for (var r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+    var t = M[p]; M[p] = M[c]; M[c] = t; var tb = b[p]; b[p] = b[c]; b[c] = tb;
+    for (r = c + 1; r < n; r++) { var f = M[r][c] / M[c][c]; if (!f) continue; for (var k = c; k < n; k++) M[r][k] -= f * M[c][k]; b[r] -= f * b[c]; }
+  }
+  var x = new Array(n); for (r = n - 1; r >= 0; r--) { var s = b[r]; for (k = r + 1; k < n; k++) s -= M[r][k] * x[k]; x[r] = s / M[r][r]; } return x;
+}
+function brSection(p) { // poutre en T : hourdis de largeur e (table), âme b0 ; h totale
+  var bf = p.e, hf = p.hf, b0 = p.b0, h = p.h, hw = h - hf;
+  var A = bf * hf + b0 * hw, yc = (bf * hf * (h - hf / 2) + b0 * hw * hw / 2) / A;   // from bottom
+  var I = bf * hf * hf * hf / 12 + bf * hf * Math.pow(h - hf / 2 - yc, 2) + b0 * hw * hw * hw / 12 + b0 * hw * Math.pow(hw / 2 - yc, 2);
+  function kt(b, t) { var a = Math.max(b, t), c = Math.min(b, t); return (1 / 3 - 0.21 * c / a * (1 - Math.pow(c / a, 4) / 12)) * a * c * c * c; }
+  var J = kt(b0, hw) + bf * hf * hf * hf / 6;   // âme + moitié de la torsion de la table (Guyon)
+  return { A: A, yc: yc, I: I, J: J };
+}
+// coefficients de répartition transversale η_i(y) (part de charge reprise par la poutre i pour une charge linéique unité en y)
+function brTransverse(p) {
+  var n = p.n, e = p.e, B = p.B, y0 = (B - (n - 1) * e) / 2, L = p.L, m = Math.PI / L;
+  var E = 1, G = E / 2.4, S = brSection(p);
+  var kv = E * S.I * Math.pow(m, 4), kr = G * S.J * m * m, Dt = E * p.hf * p.hf * p.hf / 12;
+  // transverse beam nodes : edges + girders + 3 intermediate nodes per bay
+  var ys = [0]; for (var i = 0; i < n; i++) { if (i === 0 && y0 > 1e-6) ys.push(y0); else if (i > 0) { var a = y0 + (i - 1) * e; for (var k = 1; k <= 3; k++) ys.push(a + e * k / 4); ys.push(y0 + i * e); } }
+  if (B - (y0 + (n - 1) * e) > 1e-6) ys.push(B);
+  if (ys[0] === ys[1]) ys.shift();
+  var N = ys.length, K = []; for (i = 0; i < 2 * N; i++) K.push(new Array(2 * N).fill(0));
+  for (i = 0; i < N - 1; i++) {
+    var l = ys[i + 1] - ys[i], c = Dt, k4 = [[12 * c / (l * l * l), 6 * c / (l * l), -12 * c / (l * l * l), 6 * c / (l * l)], [6 * c / (l * l), 4 * c / l, -6 * c / (l * l), 2 * c / l], [-12 * c / (l * l * l), -6 * c / (l * l), 12 * c / (l * l * l), -6 * c / (l * l)], [6 * c / (l * l), 2 * c / l, -6 * c / (l * l), 4 * c / l]];
+    var d = [2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 3];
+    for (var a1 = 0; a1 < 4; a1++) for (var b1 = 0; b1 < 4; b1++) K[d[a1]][d[b1]] += k4[a1][b1];
+  }
+  var gi = []; for (i = 0; i < n; i++) { var yy = y0 + i * e, idx = ys.findIndex(function (v) { return Math.abs(v - yy) < 1e-9; }); gi.push(idx); K[2 * idx][2 * idx] += kv; K[2 * idx + 1][2 * idx + 1] += kr; }
+  function eta(y) { // unit load at y : linear interpolation between nodes
+    var F = new Array(2 * N).fill(0), j = 0; while (j < N - 2 && ys[j + 1] < y) j++;
+    var t = Math.min(1, Math.max(0, (y - ys[j]) / (ys[j + 1] - ys[j]))); F[2 * j] += 1 - t; F[2 * j + 2] += t;
+    var w = brSolveSym(K, F); return gi.map(function (q) { return kv * w[2 * q]; });
+  }
+  var grid = []; for (var yv = 0; yv <= B + 1e-9; yv += 0.05) grid.push(Math.min(yv, B));
+  var tab = grid.map(function (y) { return eta(y); });
+  function etaAt(i, y) { if (y <= 0) return tab[0][i]; if (y >= B) return tab[tab.length - 1][i]; var k = Math.min(tab.length - 2, Math.floor(y / 0.05)), t = (y - grid[k]) / (grid[k + 1] - grid[k]); return tab[k][i] * (1 - t) + tab[k + 1][i] * t; }
+  var theta = (B / 2) / L * Math.pow(S.I / e / Dt, 0.25), alpha = G * (S.J / e) / (2 * Math.sqrt(E * S.I / e * Dt));
+  return { y0: y0, ys: ys, grid: grid, tab: tab, etaAt: etaAt, S: S, theta: theta, alpha: alpha, girderY: gi.map(function (q) { return ys[q]; }) };
+}
+// moments / efforts tranchants longitudinaux d'une travée isostatique sous convois
+function brLongitudinal(L, nx) {
+  var xs = []; for (var k = 0; k <= nx; k++) xs.push(L * k / nx);
+  function envPoint(loads) { // loads: [{x, P}] point loads (t) at abs x
+    return xs.map(function (x) { var M = 0, V = 0; loads.forEach(function (q) { if (q.x < 0 || q.x > L) return; var Ra = q.P * (L - q.x) / L; M += q.x <= x ? q.P * (L - x) * q.x / L : Ra * x; V += q.x > x ? Ra : Ra - q.P; }); return { M: M, V: V }; });
+  }
+  function convoy(axles, len, nmax, step) {
+    var Mx = xs.map(function () { return 0; }), Vx = xs.map(function () { return 0; }), Vn = xs.map(function () { return 0; });
+    for (var nt = 1; nt <= nmax; nt++) [1, -1].forEach(function (dir) {
+      var ext = Math.max.apply(null, axles.map(function (a) { return a.x; })) + (nt - 1) * len;
+      for (var s = -ext - 0.01; s <= L + ext + 0.01; s += step) {
+        var loads = []; for (var t = 0; t < nt; t++) axles.forEach(function (a) { loads.push({ x: s + dir * (t * len + a.x), P: a.P }); });
+        envPoint(loads).forEach(function (r, i) { if (r.M > Mx[i]) Mx[i] = r.M; if (r.V > Vx[i]) Vx[i] = r.V; if (r.V < Vn[i]) Vn[i] = r.V; });
+      }
+    });
+    return { M: Mx, V: xs.map(function (_, i) { return Math.max(Vx[i], -Vn[i]); }) };
+  }
+  function uniform(q) { return { M: xs.map(function (x) { return q * x * (L - x) / 2; }), V: xs.map(function (x) { return q * Math.max(x, L - x) * Math.max(x, L - x) / (2 * L); }) }; }   // V max with partial loading
+  function patch(P, c, step) { // uniform patch of total P over length c, moving
+    var Mx = xs.map(function () { return 0; }), Vx = xs.map(function () { return 0; }), q = P / c;
+    for (var s = -c; s <= L; s += step) { var loads = []; for (var u = 0; u < 20; u++) loads.push({ x: s + (u + 0.5) * c / 20, P: q * c / 20 }); envPoint(loads).forEach(function (r, i) { Mx[i] = Math.max(Mx[i], r.M); Vx[i] = Math.max(Vx[i], Math.abs(r.V)); }); }
+    return { M: Mx, V: Vx };
+  }
+  return { xs: xs, convoy: convoy, uniform: uniform, patch: patch };
+}
+
+function brDeck(inp) {
+  // inp: L, B, n, e, b0, h, hf, tg, td (trottoirs), erev (m), wtr (t/ml de trottoir, par côté), qtr (t/m² surcharge trottoir), fc, fe, ...
+  var T = brTransverse({ n: inp.n, e: inp.e, B: inp.B, L: inp.L, hf: inp.hf, b0: inp.b0, h: inp.h });
+  var L = inp.L, n = inp.n, lc0 = inp.tg, lc1 = inp.B - inp.td, lc = lc1 - lc0;
+  var nv = Math.max(1, Math.floor(lc / 3)), v = lc / nv, cls = lc >= 7 ? 1 : (lc > 5.5 ? 2 : 3);
+  var v0 = cls === 1 ? 3.5 : (cls === 2 ? 3.0 : 2.75), a2 = v0 / v;
+  function a1(k) { if (cls === 1) return k <= 2 ? 1 : (k === 3 ? 0.9 : 0.75); if (cls === 2) return k === 1 ? 1 : 0.9; return k === 1 ? 0.9 : 0.8; }
+  function bcF(nf) { return cls === 1 ? (nf === 1 ? 1.2 : 1.1) : (cls === 2 ? 1.0 : (nf === 1 ? 1.0 : 0.8)); }
+  var bt = cls === 1 ? 1.0 : 0.9;
+  var Lg = brLongitudinal(L, 28), xs = Lg.xs;
+  var BcAx = [{ x: 0, P: 6 }, { x: 4.5, P: 12 }, { x: 6, P: 12 }], BtAx = [{ x: 0, P: 16 }, { x: 1.35, P: 16 }];
+  var Lbc = Lg.convoy(BcAx, 10.5, 2, 0.1), Lbt = Lg.convoy(BtAx, 1e9, 1, 0.05), Lbr = Lg.convoy([{ x: 0, P: 10 }], 1e9, 1, 0.05), Lmc = Lg.patch(110, 6.10, 0.1), Lu = Lg.uniform(1);
+  // poids
+  var gam = 2.5, Ag = T.S.A, wg = Ag * gam, qrev = inp.erev * 2.2;
+  var Gdeck = (n * wg + qrev * lc + 2 * inp.wtr) * L;
+  function Smax(axles, len, nmax) { var best = 0; for (var nt = 1; nt <= nmax; nt++) { var xsA = []; for (var t = 0; t < nt; t++) axles.forEach(function (a) { xsA.push({ x: t * len + a.x, P: a.P }); }); xsA.forEach(function (st) { var s = 0; xsA.forEach(function (q) { if (q.x >= st.x - 1e-9 && q.x <= st.x + L + 1e-9) s += q.P; }); best = Math.max(best, s); }); } return best; }
+  var S1bc = Smax(BcAx, 10.5, 2);
+  function delta(S) { return 1 + 0.4 / (1 + 0.2 * L) + 0.6 / (1 + 4 * Gdeck / S); }
+  function integ(i, a, b) { var s = 0, N = Math.max(4, Math.ceil((b - a) / 0.02)), dx = (b - a) / N; for (var k = 0; k < N; k++) s += T.etaAt(i, a + (k + 0.5) * dx) * dx; return s; }
+  var res = [];
+  for (var i = 0; i < n; i++) {
+    var r = { i: i, y: T.girderY[i] };
+    // permanents
+    r.g = wg + qrev * integ(i, lc0, lc1) + inp.wtr * (T.etaAt(i, inp.tg / 2) + T.etaAt(i, inp.B - inp.td / 2));
+    // A(l)
+    var Al = 0.23 + 36 / (L + 12), bestA = { K: 0 };
+    for (var k = 1; k <= nv; k++) for (var s0 = 0; s0 + k <= nv; s0++) { var Kk = a1(k) * a2 * integ(i, lc0 + s0 * v, lc0 + (s0 + k) * v); if (Kk > bestA.K) bestA = { K: Kk, k: k, s0: s0 }; }
+    r.A = { K: bestA.K, q: Al * bestA.K, k: bestA.k, pos: bestA.s0 };
+    // Bc
+    var bestB = { f: 0 };
+    for (var nf = 1; nf <= Math.min(nv, 2); nf++) {
+      var w = 2.5 * nf, dl = delta(S1bc * nf * bcF(nf));
+      for (var s = lc0; s + w <= lc1 + 1e-9; s += 0.05) { var Ts = 0; for (var f = 0; f < nf; f++) { Ts += 0.5 * T.etaAt(i, s + f * 2.5 + 0.25) + 0.5 * T.etaAt(i, s + f * 2.5 + 2.25); } var fct = Ts * bcF(nf) * dl; if (fct > bestB.f) bestB = { f: fct, T: Ts, nf: nf, s: s, bc: bcF(nf), d: dl }; }
+    }
+    r.Bc = bestB;
+    var bestT = { f: 0 };
+    for (nf = 1; nf <= Math.min(nv, 2); nf++) {
+      var w2 = 3 * nf, dt = delta(32 * nf * bt);
+      for (s = lc0; s + w2 <= lc1 + 1e-9; s += 0.05) { Ts = 0; for (f = 0; f < nf; f++) Ts += 0.5 * T.etaAt(i, s + f * 3 + 0.5) + 0.5 * T.etaAt(i, s + f * 3 + 2.5); fct = Ts * bt * dt; if (fct > bestT.f) bestT = { f: fct, T: Ts, nf: nf, s: s, d: dt }; }
+    }
+    r.Bt = bestT;
+    var dr = delta(10), bestR = { f: 0 };
+    for (s = lc0 + 0.3; s <= lc1 - 0.3 + 1e-9; s += 0.05) { var e1 = T.etaAt(i, s); if (e1 * dr > bestR.f) bestR = { f: e1 * dr, T: e1, s: s, d: dr }; }
+    r.Br = bestR;
+    var dm = delta(110), bestM = { f: 0 };
+    for (s = lc0; s + 4.30 <= lc1 + 1e-9; s += 0.05) { var Tm = 0.5 * integ(i, s, s + 1) + 0.5 * integ(i, s + 3.3, s + 4.3); if (Tm * dm > bestM.f) bestM = { f: Tm * dm, T: Tm, s: s, d: dm }; }
+    r.Mc = bestM;
+    var Ktr = Math.max(0, integ(i, 0, inp.tg)) + Math.max(0, integ(i, inp.B - inp.td, inp.B));
+    r.tr = { K: Ktr, q: inp.qtr * Ktr };
+    // enveloppes M(x), V(x)
+    function comb(sel) { return xs.map(function (_, k) { return sel(k); }); }
+    var sysM = { A: comb(function (k) { return r.A.q * Lu.M[k]; }), Bc: comb(function (k) { return r.Bc.f * Lbc.M[k]; }), Bt: comb(function (k) { return r.Bt.f * Lbt.M[k]; }), Br: comb(function (k) { return r.Br.f * Lbr.M[k]; }), Mc: comb(function (k) { return r.Mc.f * Lmc.M[k]; }) };
+    var sysV = { A: comb(function (k) { return r.A.q * Lu.V[k]; }), Bc: comb(function (k) { return r.Bc.f * Lbc.V[k]; }), Bt: comb(function (k) { return r.Bt.f * Lbt.V[k]; }), Br: comb(function (k) { return r.Br.f * Lbr.V[k]; }), Mc: comb(function (k) { return r.Mc.f * Lmc.V[k]; }) };
+    var MG = comb(function (k) { return r.g * Lu.M[k]; }), VG = comb(function (k) { return r.g * Math.abs(L / 2 - xs[k]); });
+    var Mtr = comb(function (k) { return r.tr.q * Lu.M[k]; }), Vtr = comb(function (k) { return r.tr.q * Lu.V[k]; });
+    var Mciv = comb(function (k) { return Math.max(sysM.A[k], sysM.Bc[k], sysM.Bt[k], sysM.Br[k]) + Mtr[k]; }), Vciv = comb(function (k) { return Math.max(sysV.A[k], sysV.Bc[k], sysV.Bt[k], sysV.Br[k]) + Vtr[k]; });
+    r.sysM = sysM; r.MG = MG; r.VG = VG; r.Mciv = Mciv;
+    r.env = {
+      ELS: { civ: comb(function (k) { return MG[k] + 1.2 * Mciv[k]; }), mc: comb(function (k) { return MG[k] + sysM.Mc[k]; }), Vciv: comb(function (k) { return VG[k] + 1.2 * Vciv[k]; }), Vmc: comb(function (k) { return VG[k] + sysV.Mc[k]; }) },
+      ELU: { civ: comb(function (k) { return 1.35 * MG[k] + 1.5 * Mciv[k]; }), mc: comb(function (k) { return 1.35 * MG[k] + 1.35 * sysM.Mc[k]; }), Vciv: comb(function (k) { return 1.35 * VG[k] + 1.5 * Vciv[k]; }), Vmc: comb(function (k) { return 1.35 * VG[k] + 1.35 * sysV.Mc[k]; }) }
+    };
+    ["ELS", "ELU"].forEach(function (st) { var E = r.env[st]; E.M = comb(function (k) { return Math.max(E.civ[k], E.mc[k]); }); E.V = comb(function (k) { return Math.max(E.Vciv[k], E.Vmc[k]); }); });
+    r.Mmid = { ELS: r.env.ELS.M[14], ELU: r.env.ELU.M[14] }; r.V0 = { ELS: r.env.ELS.V[0], ELU: r.env.ELU.V[0] };
+    res.push(r);
+  }
+  return { T: T, xs: xs, girders: res, cls: cls, nv: nv, v: v, a2: a2, lc0: lc0, lc1: lc1, Gdeck: Gdeck, Al: 0.23 + 36 / (L + 12), long: { Bc: Lbc, Bt: Lbt, Br: Lbr, Mc: Lmc }, wg: wg, qrev: qrev, S1bc: S1bc };
+}
+
+// ---------- BAEL : poutre en T ----------
+function brBarA(phi) { return Math.PI * phi * phi / 400; }
+function brSigmaLim(fe, ft, fiss) {
+  var oa = 110 * Math.sqrt(1.6 * ft);
+  if (fiss === "fp_oa") return Math.min(2 / 3 * fe, oa);
+  var fp = Math.min(2 / 3 * fe, Math.max(0.5 * fe, oa));
+  return fiss === "ftp" ? 0.8 * fp : (fiss === "fpp" ? fe / 1.15 : fp);
+}
+function brElsT(M, A, b, b0, hf, d) { // M (MN.m), A (m2) -> x, I, sbc, ss
+  var n = 15, x = (-n * A + Math.sqrt(n * n * A * A + 2 * b * n * A * d)) / b;
+  if (x > hf) { // T : b hf (x - hf/2) + b0 (x-hf)^2/2 = n A (d - x)
+    var a = b0 / 2, bb = b * hf - b0 * hf + n * A, c = -(b * hf * hf / 2 - b0 * hf * hf / 2 + n * A * d);
+    x = (-bb + Math.sqrt(bb * bb - 4 * a * c)) / (2 * a);
+  }
+  var I = b * x * x * x / 3 - (x > hf ? (b - b0) * Math.pow(x - hf, 3) / 3 : 0) + n * A * (d - x) * (d - x);
+  return { x: x, I: I, sbc: M * x / I, ss: n * M * (d - x) / I };
+}
+function brLayout(nBars, phi, b0, cover, phit) { // bars per layer (pairs), centroid from bottom
+  var gap = Math.max(phi / 1000, 0.03), free = b0 - 2 * (cover + phit / 1000);
+  var per = Math.max(2, Math.floor((free + gap) / (phi / 1000 + gap)));
+  if (per % 2) per--;
+  var layers = [], left = nBars; while (left > 0) { var k = Math.min(per, left); layers.push(k); left -= k; }
+  var y1 = cover + phit / 1000 + phi / 2000, sy = 0;
+  layers.forEach(function (k, j) { sy += k * (y1 + j * 2 * phi / 1000); });
+  return { layers: layers, per: per, yc: sy / nBars, y1: y1 };
+}
+function brBeamDesign(p, Mu, Ms, Vu, Vq, env) {
+  // p: b (table), b0, h, hf, fc, fe, fiss, cover ; Mu, Ms in t.m ; Vu (t) at support, Vq (t) at L/4 ; env: { xs, Mu[] } for curtailment
+  var g = 9.81e-3, fbu = 0.85 * p.fc / 1.5, fsu = p.fe / 1.15, ft = 0.6 + 0.06 * p.fc, sbcL = 0.6 * p.fc, ssL = brSigmaLim(p.fe, ft, p.fiss);
+  var MuN = Mu * g, MsN = Ms * g, best = null, log = [];
+  [25, 32, 20].forEach(function (phi) {
+    for (var nB = 2; nB <= 24; nB += 2) {
+      var lay = brLayout(nB, phi, p.b0, p.cover, 10); if (lay.layers.length > 3) break;
+      var d = p.h - lay.yc, A = nB * brBarA(phi) * 1e-4;
+      // ELU (table / T)
+      var Mtu = p.b * p.hf * fbu * (p.h - lay.yc - p.hf / 2), Aelu, mu, al;
+      if (MuN <= Mtu) { mu = MuN / (p.b * d * d * fbu); al = 1.25 * (1 - Math.sqrt(1 - 2 * mu)); Aelu = MuN / (d * (1 - 0.4 * al) * fsu); }
+      else { var Mt = (p.b - p.b0) * p.hf * fbu * (d - p.hf / 2), M2 = MuN - Mt; mu = M2 / (p.b0 * d * d * fbu); al = 1.25 * (1 - Math.sqrt(1 - 2 * mu)); Aelu = Mt / ((d - p.hf / 2) * fsu) + M2 / (d * (1 - 0.4 * al) * fsu); }
+      var Amin = 0.23 * p.b0 * d * ft / p.fe, st = brElsT(MsN, A, p.b, p.b0, p.hf, d);
+      var ok = A >= Aelu - 1e-9 && A >= Amin && st.ss <= ssL + 1e-6 && st.sbc <= sbcL + 1e-6;
+      if (ok) { var c = { phi: phi, n: nB, A: A, lay: lay, d: d, Aelu: Aelu, Amin: Amin, mu: mu, alpha: al, Mtu: Mtu, tableOk: MuN <= Mtu, els: st }; if (!best || c.A < best.A - 1e-9 || (Math.abs(c.A - best.A) < 1e-9 && c.n < best.n)) best = c; break; }
+    }
+  });
+  if (!best) return { ok: false, ssL: ssL, sbcL: sbcL };
+  // ELS : section minimale qui respecte σs (pour information)
+  var Aels = best.A; for (var A2 = 0.0005; A2 <= best.A; A2 += 0.00005) { var s2 = brElsT(MsN, A2, p.b, p.b0, p.hf, best.d); if (s2.ss <= ssL && s2.sbc <= sbcL) { Aels = A2; break; } }
+  best.Aels = Aels;
+  // effort tranchant
+  var VuN = Vu * g, d = best.d, tau = VuN / (p.b0 * d), tlim = Math.min(0.15 * p.fc / 1.5, 4);
+  var At = 2 * brBarA(10) * 1e-4, sts = [0.10, 0.125, 0.15, 0.20, 0.25, 0.30];
+  function spacing(V) { var t = V * g / (p.b0 * d), need = Math.max(0, (t - (p.reprise ? 0 : 0.3 * ft))) * p.b0 / (0.9 * p.fe / 1.15), s = need > 0 ? At / need : 1; s = Math.min(s, 0.9 * d, 0.40, At * p.fe / (0.4 * p.b0)); var r = sts[0]; sts.forEach(function (v) { if (v <= s + 1e-9) r = v; }); return { tau: t, s: r, sth: s }; }
+  var sh = { tau: tau, lim: tlim, ok: tau <= tlim, sup: spacing(Vu), mid: spacing(Vq), At: At };
+  // armatures de peau 3 cm²/m de parement (hauteur d'âme)
+  var hw = p.h - p.hf, Ap = 3 * hw, nP = Math.max(Math.ceil(Ap / brBarA(10) - 1e-9), Math.ceil(hw / 0.20) - 1);
+  var skin = { Ap: Ap, n: nP, phi: 10, A: nP * brBarA(10) };
+  // barres sur appui et ancrage
+  var nSup = Math.max(best.lay.layers[0], 2 * Math.ceil(best.n / 4)), Asup = nSup * brBarA(best.phi) * 1e-4, AreqSup = VuN * 1.15 / p.fe;
+  var taus = 0.6 * 1.5 * 1.5 * ft, ls = best.phi / 1000 * p.fe / (4 * taus);
+  // arrêt des barres : courbe ELU décalée de 0,8 h, barres arrêtées par paires depuis les lits supérieurs
+  var stops = [];
+  if (env) {
+    var xs = env.xs, Lsp = xs[xs.length - 1], dec = 0.8 * p.h;
+    function decal(arr) { return xs.map(function (x) { var m = 0; xs.forEach(function (xi, k) { if (Math.abs(xi - x) <= dec + 1e-9) m = Math.max(m, arr[k]); }); return m; }); }
+    var Mdec = decal(env.Mu), Msdec = decal(env.Ms);
+    function Msr(nb) { var A = nb * brBarA(best.phi) * 1e-4, s1 = brElsT(1, A, p.b, p.b0, p.hf, best.d); return Math.min(ssL / s1.ss, sbcL / s1.sbc) / g; }
+    function Mr(nb) { var A = nb * brBarA(best.phi) * 1e-4, y = A * fsu / (0.8 * p.b * fbu); return A * fsu * (best.d - 0.4 * y) / g; }
+    var remaining = best.n;
+    var groups = [];
+    for (var nr = best.n - 2; nr >= nSup; nr -= 2) groups.push(nr);
+    groups.forEach(function (nr) {
+      var MrN = Mr(nr), MsN2 = Msr(nr), xth = 0;
+      for (var k = 0; k <= xs.length / 2; k++) { if (Mdec[k] <= MrN && Msdec[k] <= MsN2) xth = xs[k]; else break; }
+      stops.push({ nAfter: nr, Mr: MrN, Msr: MsN2, xth: xth, xstop: Math.max(0, xth - ls) });
+    });
+  }
+  best.shear = sh; best.skin = skin; best.nSup = nSup; best.Asup = Asup; best.AreqSup = AreqSup; best.ls = ls; best.stops = stops;
+  best.ssL = ssL; best.sbcL = sbcL; best.ft = ft; best.fbu = fbu; best.fsu = fsu; best.ok = sh.ok;
+  return best;
+}
+// ---------- hourdis (dalle entre poutres, bande de 1 m) ----------
+function brSlab(p) {
+  // p: e (entraxe), b0, hf, erev, cover, fc, fe, fiss, hpred (prédalle non comptée)
+  var Lh = p.e - p.b0 + p.hf, hr = p.erev, hd = p.hf, dyn = 1.25, g = 2.5 * p.hf + 2.2 * hr;
+  function wheel(P, a, b) { // a transverse (le long de la portée), b longitudinal
+    var u = a + 2 * hr + hd, w = b + 2 * hr + hd, beff = w + 0.5 * Lh;
+    if (u >= Lh) return P * dyn * (Lh / u) / beff * Lh / 8;
+    return P * dyn / beff * (Lh / 4 - u / 8);
+  }
+  var cases = [
+    { k: "Bc", M0: wheel(6, 0.25, 0.25) },
+    { k: "Bc2", M0: wheel(12, 0.75, 0.25) },           // deux roues de files voisines à 0,50 m
+    { k: "Br", M0: wheel(10, 0.60, 0.30) },
+    { k: "Mc", M0: (function () { var q = 55 / (6.10 + 2 * hr + hd) / (1.0 + 2 * hr + hd); return q * Math.min(Lh, 1.0 + 2 * hr + hd) * (Lh - Math.min(Lh, 1.0 + 2 * hr + hd) / 2) / 2; })() }
+  ];
+  var Mg = g * Lh * Lh / 8, gov = cases.reduce(function (a, c) { return c.M0 > a.M0 ? c : a; });
+  var qf = gov.k === "Mc" ? 1.35 : 1.5, qs = gov.k === "Mc" ? 1.0 : 1.2;
+  var M = { tr: { u: 0.8 * (1.35 * Mg + qf * gov.M0), s: 0.8 * (Mg + qs * gov.M0) }, ap: { u: 0.5 * (1.35 * Mg + qf * gov.M0), s: 0.5 * (Mg + qs * gov.M0) } };
+  var ft = 0.6 + 0.06 * p.fc, ssL = brSigmaLim(p.fe, ft, p.fiss), d = p.hf - p.cover - 0.02, fbu = 0.85 * p.fc / 1.5, fsu = p.fe / 1.15, gk = 9.81e-3;
+  function design(Mu, Ms) {
+    var mu = Mu * gk / (d * d * fbu), al = 1.25 * (1 - Math.sqrt(1 - 2 * mu)), Au = Mu * gk / (d * (1 - 0.4 * al) * fsu) * 1e4, Amin = 0.23 * d * ft / p.fe * 1e4;
+    var best = null;
+    [10, 12, 14, 16].some(function (phi) { return [0.15, 0.125, 0.10].some(function (e) { var A = brBarA(phi) / e; if (A < Math.max(Au, Amin)) return false; var s = brElsT(Ms * gk, A * 1e-4, 1, 1, 1, d); if (s.ss > ssL || s.sbc > 0.6 * p.fc) return false; best = { phi: phi, e: e, A: A, ss: s.ss, sbc: s.sbc }; return true; }); });
+    return { Mu: Mu, Ms: Ms, mu: mu, Au: Au, Amin: Amin, bars: best };
+  }
+  var Vu = 1.35 * g * Lh / 2 + qf * (gov.k === "Mc" ? 55 / (6.10 + 2 * hr + hd) / 1.0 * Lh / 2 * dyn : 6 * dyn / ((0.25 + 2 * hr + hd) + 0.5 * Lh));
+  var tau = Vu * gk / d;
+  var tr = design(M.tr.u, M.tr.s), ap = design(M.ap.u, M.ap.s);
+  var rep = (function () { var req = Math.max(tr.bars ? tr.bars.A : 0, ap.bars ? ap.bars.A : 0) / 4; var b = null; [10, 12].some(function (phi) { return [0.20, 0.15].some(function (e) { var A = brBarA(phi) / e; if (A >= req) { b = { phi: phi, e: e, A: A }; return true; } return false; }); }); return b; })();
+  return { Lh: Lh, g: g, Mg: Mg, cases: cases, gov: gov, M: M, d: d, tr: tr, ap: ap, rep: rep, Vu: Vu, tau: tau, tlim: 0.07 * p.fc / 1.5, ok: tau <= 0.07 * p.fc / 1.5 && !!tr.bars && !!ap.bars };
+}
+function brCompute(inp) {
+  var D = brDeck(inp), gi = D.girders.reduce(function (a, g) { return g.Mmid.ELU > a.Mmid.ELU ? g : a; });
+  var k4 = Math.round(D.xs.length / 4);
+  var beam = brBeamDesign({ b: inp.e, b0: inp.b0, h: inp.h, hf: inp.hf, fc: inp.fc, fe: inp.fe, fiss: inp.fiss, cover: inp.cover, reprise: inp.reprise !== false }, gi.Mmid.ELU, gi.Mmid.ELS, gi.V0.ELU, gi.env.ELU.V[k4], { xs: D.xs, Mu: gi.env.ELU.M, Ms: gi.env.ELS.M });
+  var slab = brSlab({ e: inp.e, b0: inp.b0, hf: inp.hf, erev: inp.erev, cover: inp.cover, fc: inp.fc, fe: inp.fe, fiss: inp.fiss });
+  return { D: D, gov: gi, beam: beam, slab: slab, ok: beam.ok !== false && slab.ok };
+}
+
+window.SMBridge = { compute: brCompute, sigmaLim: brSigmaLim, barA: brBarA };
+})();
