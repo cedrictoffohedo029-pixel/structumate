@@ -120,16 +120,25 @@ async function piApi(method, path, body) {
 }
 
 // ---------- règles métier ----------
+function milestonePct(req) {
+  const m = Number(req.milestone_pct);
+  return m > 0 ? m : 0;
+}
 function amounts(req) {
-  if (req.quote_amount === null || req.quote_amount === undefined) return { deposit: null, balance: null };
+  if (req.quote_amount === null || req.quote_amount === undefined) return { deposit: null, milestone: null, balance: null };
   const quote = Number(req.quote_amount);
   const deposit = round2((quote * Number(req.deposit_pct)) / 100);
-  const balance = round2(quote - deposit);
-  return { deposit, balance };
+  const milestone = round2((quote * milestonePct(req)) / 100);
+  const balance = round2(quote - deposit - milestone);
+  return { deposit, milestone, balance };
 }
 function withAmounts(req) {
   const a = amounts(req);
-  return Object.assign({}, req, { deposit_amount: a.deposit, balance_amount: a.balance });
+  return Object.assign({}, req, { milestone_pct: milestonePct(req), deposit_amount: a.deposit, milestone_amount: a.milestone, balance_amount: a.balance });
+}
+// étape suivante après l'acompte (ou après le paiement intermédiaire)
+function afterWorkStatus(req) {
+  return amounts(req).balance > 0 ? "delivered" : "completed";
 }
 async function loadRequest(id) {
   const rows = await db("GET", "requests?select=*&id=eq." + uuid(id));
@@ -167,6 +176,8 @@ async function completePayment(user, paymentId, txid) {
     const req = await loadRequest(row.request_id);
     if (row.kind === "deposit" && req.status === "quoted") {
       await setRequest(req.id, { status: "deposit_paid" });
+    } else if (row.kind === "milestone" && req.status === "milestone_due") {
+      await setRequest(req.id, { status: "milestone_paid" });
     } else if (row.kind === "balance" && req.status === "delivered") {
       await setRequest(req.id, { status: "completed" });
     }
@@ -232,10 +243,10 @@ const actions = {
     const kind = p.kind === "deliverable" ? "deliverable" : "client";
     if (kind === "client") {
       if (req.user_uid !== user.uid) throw httpErr(403, "forbidden");
-      if (["new", "quoted", "deposit_paid"].indexOf(req.status) === -1) throw httpErr(400, "bad_status");
+      if (["new", "quoted", "deposit_paid", "milestone_due", "milestone_paid"].indexOf(req.status) === -1) throw httpErr(400, "bad_status");
     } else {
       if (!isAdmin(user)) throw httpErr(403, "forbidden");
-      if (["deposit_paid", "delivered"].indexOf(req.status) === -1) throw httpErr(400, "bad_status");
+      if (["deposit_paid", "milestone_due", "milestone_paid", "delivered"].indexOf(req.status) === -1) throw httpErr(400, "bad_status");
     }
     const size = Number(p.size);
     if (!(size > 0) || size > MAX_FILE) throw httpErr(400, "file_too_large");
@@ -312,10 +323,11 @@ const actions = {
     if (!pay || pay.user_uid !== user.uid) throw httpErr(403, "forbidden");
     const meta = pay.metadata || {};
     const kind = meta.kind;
-    if (kind !== "deposit" && kind !== "balance") throw httpErr(400, "invalid_kind");
+    if (kind !== "deposit" && kind !== "milestone" && kind !== "balance") throw httpErr(400, "invalid_kind");
     const req = await loadRequest(meta.requestId);
     if (req.user_uid !== user.uid) throw httpErr(403, "forbidden");
     if (kind === "deposit" && req.status !== "quoted") throw httpErr(400, "bad_status");
+    if (kind === "milestone" && req.status !== "milestone_due") throw httpErr(400, "bad_status");
     if (kind === "balance" && req.status !== "delivered") throw httpErr(400, "bad_status");
     const expected = amounts(req)[kind];
     if (!(expected > 0) || Math.abs(Number(pay.amount) - expected) > 1e-7) throw httpErr(400, "amount_mismatch");
@@ -380,23 +392,35 @@ const actions = {
     if (!(amount > 0) || amount > 1000000) throw httpErr(400, "invalid_amount");
     const pct = Math.round(Number(p.depositPct));
     if (!(pct >= 10 && pct <= 100)) throw httpErr(400, "invalid_pct");
-    const updated = await setRequest(req.id, {
+    const mPct = Math.round(Number(p.milestonePct) || 0);
+    if (!(mPct >= 0 && mPct <= 80) || pct + mPct > 100) throw httpErr(400, "invalid_pct");
+    const fields = {
       quote_amount: amount,
       deposit_pct: pct,
       quote_note: str(p.note, 3000, false) || null,
       status: "quoted"
-    });
+    };
+    // colonne ajoutée par supabase-update-v3.sql : envoyée seulement si utilisée (ou pour la remettre à 0)
+    if (mPct > 0 || milestonePct(req) > 0) fields.milestone_pct = mPct;
+    const updated = await setRequest(req.id, fields);
     return withAmounts(updated);
+  },
+
+  async adminMilestone(user, p) {
+    if (!isAdmin(user)) throw httpErr(403, "forbidden");
+    const req = await loadRequest(p.id);
+    if (req.status !== "deposit_paid" || !(milestonePct(req) > 0)) throw httpErr(400, "bad_status");
+    return withAmounts(await setRequest(req.id, { status: "milestone_due" }));
   },
 
   async adminDeliver(user, p) {
     if (!isAdmin(user)) throw httpErr(403, "forbidden");
     const req = await loadRequest(p.id);
-    if (req.status !== "deposit_paid") throw httpErr(400, "bad_status");
+    const ready = (req.status === "deposit_paid" && !(milestonePct(req) > 0)) || req.status === "milestone_paid";
+    if (!ready) throw httpErr(400, "bad_status");
     const files = await db("GET", "files?select=id&kind=eq.deliverable&request_id=eq." + req.id);
     if (!files.length) throw httpErr(400, "no_deliverables");
-    const nextStatus = amounts(req).balance > 0 ? "delivered" : "completed";
-    return withAmounts(await setRequest(req.id, { status: nextStatus }));
+    return withAmounts(await setRequest(req.id, { status: afterWorkStatus(req) }));
   },
 
   async adminCancel(user, p) {
