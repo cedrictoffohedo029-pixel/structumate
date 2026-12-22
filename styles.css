@@ -324,3 +324,14 @@ body.nc-open-body { overflow: hidden; }
 .hyp ul { margin: 0; padding-left: 18px; }
 .hyp li { margin: 2px 0; line-height: 1.45; }
 @media print { .hyp { break-inside: avoid; } }
+
+/* Projets */
+.proj-save { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pj-modal { position: fixed; inset: 0; background: rgba(10,20,35,.55); z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.pj-box { width: 100%; max-width: 460px; max-height: 90vh; overflow: auto; margin: 0; }
+.pj-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.pj-card { text-decoration: none; color: inherit; display: block; }
+.pj-card:hover { border-color: var(--green); }
+.pj-item table, .pj-ver table { font-size: .9rem; }
+.pj-hist { margin-top: 8px; }
+.pj-ver { border-left: 3px solid #d7e3ee; padding-left: 10px; margin: 8px 0; }

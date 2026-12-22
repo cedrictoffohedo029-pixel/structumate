@@ -164,6 +164,7 @@
     var r = [
       { path: "/", key: "nav_home" },
       { path: "/calc", key: "nav_calc" },
+      { path: "/projects", key: "nav_projects" },
       { path: "/services", key: "nav_services" },
       { path: "/my", key: "nav_my" },
       { path: "/expert", key: "nav_expert" },
@@ -185,6 +186,8 @@
       case "services": return { tab: "/services", render: viewServices };
       case "request": return { tab: "/services", render: function (el) { viewRequestForm(el, parts[1]); } };
       case "my": return { tab: "/my", render: viewMy };
+      case "projects": return { tab: "/projects", render: viewProjects };
+      case "project": return { tab: "/projects", render: function (el) { viewProject(el, parts[1]); } };
       case "req": return { tab: "/my", render: function (el) { viewRequest(el, parts[1]); } };
       case "expert": return { tab: "/expert", render: viewExpert };
       case "partner": return { tab: "/partner", render: viewPartner };
@@ -286,7 +289,12 @@
   var HYP_KIND = { cRes: "concrete", mRes: "masonry", sRes: "steel", gRes: "geometry", plRes: "plaster", tiRes: "tiling", stRes: "stairs", spRes: "spiral", fdRes: "footing", bmRes: "beam", coRes: "column", slRes: "slab", piRes: "piles", dlRes: "dalot", pvRes: "pavement", brRes: "bridge" };
   function showResult(id, html, r) {
     var box = document.getElementById(id);
-    if (html.indexOf("⚠️") !== 0 && html.indexOf('<p class="small">⚠️') !== 0 && HYP_KIND[id]) { try { html += hypBox(HYP_KIND[id], r || {}); } catch (e) { console.error(e); } }
+    if (html.indexOf("⚠️") !== 0 && html.indexOf('<p class="small">⚠️') !== 0 && HYP_KIND[id]) {
+      var k = id.replace(/Res$/, "");
+      lastR[k] = r || {};
+      try { html += hypBox(HYP_KIND[id], r || {}); } catch (e) { console.error(e); }
+      html += saveBar(k);
+    }
     box.innerHTML = html;
     box.classList.add("show");
   }
@@ -2142,6 +2150,204 @@
       sec(L("Unités", "Units"), U) + sec(L("Hypothèses de calcul", "Design assumptions"), H) + sec(L("Matériaux et formats locaux", "Local materials and sizes"), M) + "</details>";
   }
 
+  // ===== Projets de chantier : enregistrer et mettre à jour les calculs =====
+  var lastR = {}, editing = null, pendingLoad = null;
+  function saveBar(k) {
+    var h = '<div class="proj-save"><button type="button" class="btn-secondary" data-proj-save="' + k + '">💾 ' + esc(t("pj_save")) + "</button>";
+    if (editing && editing.kind === k) h += ' <span class="small">✏️ ' + esc(t("pj_editing", { l: editing.label, p: editing.projectName })) + "</span>";
+    return h + "</div>";
+  }
+  function calcCard(k) { var r = document.getElementById(k + "Res"); return r && r.closest(".card"); }
+  function captureInputs(k) {
+    var card = calcCard(k), out = {};
+    if (!card) return out;
+    var h2 = card.querySelector("h2");
+    out.__title = h2 ? h2.textContent.trim().slice(0, 120) : k;
+    card.querySelectorAll("input[id], select[id], textarea[id]").forEach(function (e) {
+      if (e.closest(".result") || e.type === "file" || !/^[A-Za-z0-9_]{1,40}$/.test(e.id)) return;
+      out[e.id] = e.type === "checkbox" ? e.checked : String(e.value).slice(0, 200);
+    });
+    return out;
+  }
+  function captureSummary(k) {
+    var box = document.getElementById(k + "Res"), rows = [];
+    if (!box) return rows;
+    box.querySelectorAll("table tr").forEach(function (tr) {
+      if (rows.length >= 60 || tr.closest(".hyp") || tr.closest(".epures")) return;
+      var td = tr.querySelectorAll("td");
+      if (td.length === 2) rows.push([td[0].textContent.trim().slice(0, 160), td[1].textContent.trim().slice(0, 240)]);
+    });
+    return rows;
+  }
+  function captureQty(k) {
+    var r = lastR[k] || {}, q = {};
+    function put(key, v) { if (isFinite(v) && v > 0) q[key] = v; }
+    if (k === "c") { put("concrete_m3", r.volume); put("cement_kg", r.cement); put("sand_m3", r.sand); put("gravel_m3", r.gravel); put("water_l", r.water); }
+    if (k === "m") { put("blocks", r.blocks); put("mortar_m3", r.mortar); put("cement_kg", r.mortarCement); put("sand_m3", r.mortar * 1.1); }
+    if (k === "s") { put("steel_kg", r.total); put("bars12", r.bars12); }
+    if (k === "pl") { put("mortar_m3", r.mortar); put("cement_kg", r.cement); put("sand_m3", r.sand); }
+    if (k === "ti") { put("tiles", r.tiles); put("adhesive_kg", r.adhesive); put("grout_kg", r.grout); }
+    return q;
+  }
+  function closeModal() { var m = document.getElementById("pjModal"); if (m) m.remove(); document.body.classList.remove("nc-open-body"); }
+  function saveToProject(k) {
+    var inputs = captureInputs(k), summary = captureSummary(k), qty = captureQty(k);
+    login().then(function () {
+      var res = document.getElementById(k + "Res");
+      if (res && !res.classList.contains("show")) { pendingLoad = { kind: k, inputs: inputs, label: "", silent: true }; applyPendingLoad(); }
+      return api("myProjects");
+    }).then(function (list) {
+      closeModal();
+      var upd = editing && editing.kind === k;
+      var defLabel = upd ? editing.label : (inputs.__title.replace(/^[^\wÀ-ÿ]+/, "") + " – " + fmtDate(new Date().toISOString()));
+      var opts = list.map(function (p) { return '<option value="' + p.id + '"' + (upd && p.id === editing.projectId ? " selected" : "") + ">" + esc(p.name) + (p.location ? " (" + esc(p.location) + ")" : "") + "</option>"; }).join("");
+      var m = document.createElement("div");
+      m.id = "pjModal"; m.className = "pj-modal";
+      m.innerHTML = '<div class="pj-box card"><h3>💾 ' + esc(t("pj_save")) + "</h3>" +
+        '<label for="pjSel">' + esc(t("pj_project")) + '<select id="pjSel">' + opts + '<option value="__new"' + (list.length ? "" : " selected") + ">➕ " + esc(t("pj_new")) + "</option></select></label>" +
+        '<div id="pjNewBox"><label for="pjName">' + esc(t("pj_name")) + '<input id="pjName" maxlength="120" placeholder="' + esc(t("pj_name_ph")) + '"></label>' +
+        '<label for="pjLoc">' + esc(t("f_location")) + '<input id="pjLoc" maxlength="120" placeholder="' + esc(t("f_location_ph")) + '"></label></div>' +
+        '<label for="pjLabel">' + esc(t("pj_label")) + '<input id="pjLabel" maxlength="120" value="' + esc(defLabel) + '"></label>' +
+        (upd ? '<label class="check"><input type="checkbox" id="pjUpd" checked> ' + esc(t("pj_update", { l: editing.label })) + "</label>" : "") +
+        '<p class="small">' + esc(t("pj_hint")) + "</p>" +
+        '<div class="pj-actions"><button type="button" class="btn-primary" id="pjGo">' + esc(t("pj_save_btn")) + '</button><button type="button" class="btn-secondary" id="pjCancel">' + esc(t("cancel")) + "</button></div></div>";
+      document.body.appendChild(m);
+      var sel = m.querySelector("#pjSel"), nb = m.querySelector("#pjNewBox");
+      function sync() { nb.style.display = sel.value === "__new" ? "" : "none"; }
+      sel.onchange = sync; sync();
+      m.querySelector("#pjCancel").onclick = closeModal;
+      m.onclick = function (e) { if (e.target === m) closeModal(); };
+      m.querySelector("#pjGo").onclick = function () {
+        var btn = this, label = m.querySelector("#pjLabel").value.trim(), pid = sel.value, pname;
+        if (!label) return toast(t("err_missing_field"));
+        btn.disabled = true;
+        var p0 = pid === "__new" ? api("createProject", { name: m.querySelector("#pjName").value, location: m.querySelector("#pjLoc").value }) : Promise.resolve(list.filter(function (x) { return x.id === pid; })[0]);
+        p0.then(function (pr) {
+          pname = pr.name;
+          var itemId = upd && m.querySelector("#pjUpd") && m.querySelector("#pjUpd").checked && pr.id === editing.projectId ? editing.itemId : null;
+          return api("saveItem", { projectId: pr.id, itemId: itemId, kind: k, label: label, inputs: inputs, summary: summary, qty: qty }).then(function (row) {
+            editing = { kind: k, itemId: row.id, projectId: pr.id, projectName: pr.name, label: row.label };
+            closeModal();
+            toast(t("pj_saved", { p: pname }));
+            var bar = document.querySelector('[data-proj-save="' + k + '"]');
+            if (bar) bar.parentNode.outerHTML = saveBar(k);
+          });
+        }).catch(function (e) { apiError(e); btn.disabled = false; });
+      };
+    }).catch(function () {});
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-proj-save]");
+    if (b) { e.preventDefault(); saveToProject(b.getAttribute("data-proj-save")); }
+  });
+  function applyPendingLoad() {
+    if (!pendingLoad) return;
+    var it = pendingLoad; pendingLoad = null;
+    var inp = it.inputs || {}, ids = Object.keys(inp).filter(function (id) { return id !== "__title" && document.getElementById(id); });
+    function setAll(onlySelects) {
+      ids.forEach(function (id) {
+        var e = document.getElementById(id);
+        if (onlySelects && e.tagName !== "SELECT" && e.type !== "checkbox") return;
+        if (e.type === "checkbox") e.checked = !!inp[id]; else e.value = inp[id];
+      });
+    }
+    setAll(true);
+    ids.forEach(function (id) { var e = document.getElementById(id); if (e.tagName === "SELECT" || e.type === "checkbox") e.dispatchEvent(new Event("change")); });
+    setAll(false);
+    var go = document.getElementById(it.kind + "Go"), card = calcCard(it.kind);
+    if (card) card.scrollIntoView({ block: "start" });
+    if (go) go.click();
+    if (!it.silent) toast(t("pj_loaded", { l: it.label }));
+  }
+  var QTY_ROWS = [
+    ["concrete_m3", "pj_q_concrete", function (v) { return fmt(v, 2) + " m³"; }],
+    ["cement_kg", "pj_q_cement", function (v) { return fmt(v, 0) + " kg (" + Math.ceil(v / 50) + " × 50 kg)"; }],
+    ["sand_m3", "pj_q_sand", function (v) { return fmt(v, 2) + " m³ (≈ " + Math.ceil(v / 0.06) + " " + t("pj_wb") + ")"; }],
+    ["gravel_m3", "pj_q_gravel", function (v) { return fmt(v, 2) + " m³ (≈ " + Math.ceil(v / 0.06) + " " + t("pj_wb") + ")"; }],
+    ["water_l", "pj_q_water", function (v) { return fmt(v, 0) + " L"; }],
+    ["mortar_m3", "pj_q_mortar", function (v) { return fmt(v, 3) + " m³"; }],
+    ["blocks", "pj_q_blocks", function (v) { return fmt(v, 0); }],
+    ["steel_kg", "pj_q_steel", function (v) { return fmt(v, 1) + " kg"; }],
+    ["bars12", "pj_q_bars", function (v) { return fmt(v, 0); }],
+    ["tiles", "pj_q_tiles", function (v) { return fmt(v, 0); }],
+    ["adhesive_kg", "pj_q_adhesive", function (v) { return fmt(v, 0) + " kg (" + Math.ceil(v / 25) + " × 25 kg)"; }],
+    ["grout_kg", "pj_q_grout", function (v) { return fmt(v, 1) + " kg"; }]
+  ];
+  function viewProjects(el) {
+    el.innerHTML = "<h1>" + esc(t("pj_title")) + '</h1><p class="lead">' + esc(t("pj_lead")) + '</p><div id="pjBox"></div>';
+    var box = el.querySelector("#pjBox");
+    if (needLogin(box)) return;
+    loading(box);
+    api("myProjects").then(function (list) {
+      var h = '<div class="card"><h3>➕ ' + esc(t("pj_new")) + '</h3><div class="form-row"><label for="npName">' + esc(t("pj_name")) + '<input id="npName" maxlength="120" placeholder="' + esc(t("pj_name_ph")) + '"></label>' +
+        '<label for="npLoc">' + esc(t("f_location")) + '<input id="npLoc" maxlength="120" placeholder="' + esc(t("f_location_ph")) + '"></label></div><button type="button" class="btn-primary" id="npGo">' + esc(t("pj_create")) + "</button></div>";
+      if (!list.length) h += '<div class="card"><p>' + esc(t("pj_empty")) + '</p><a class="btn-secondary" style="display:inline-block;text-decoration:none" href="#/calc">🧮 ' + esc(t("nav_calc")) + "</a></div>";
+      else h += '<div class="calc-list">' + list.map(function (p) {
+        return '<a class="card pj-card" href="#/project/' + p.id + '"><h3>📁 ' + esc(p.name) + "</h3>" + (p.location ? '<p class="small">📍 ' + esc(p.location) + "</p>" : "") +
+          '<p class="small">' + esc(t("pj_count", { n: p.items })) + " · " + esc(t("pj_updated")) + " " + esc(fmtDate(p.updated_at || p.created_at)) + "</p></a>";
+      }).join("") + "</div>";
+      box.innerHTML = h;
+      box.querySelector("#npGo").onclick = function () {
+        var btn = this; btn.disabled = true;
+        api("createProject", { name: box.querySelector("#npName").value, location: box.querySelector("#npLoc").value })
+          .then(function (p) { window.location.hash = "#/project/" + p.id; })
+          .catch(function (e) { apiError(e); btn.disabled = false; });
+      };
+    }).catch(function (e) { apiError(e); box.innerHTML = ""; });
+  }
+  function viewProject(el, id) {
+    el.innerHTML = '<p><a href="#/projects">← ' + esc(t("pj_title")) + '</a></p><div id="pjBox"></div>';
+    var box = el.querySelector("#pjBox");
+    if (needLogin(box)) return;
+    loading(box);
+    api("getProject", { id: id }).then(function (d) {
+      var p = d.project, items = d.items, tot = {};
+      items.forEach(function (it) { Object.keys(it.qty || {}).forEach(function (k) { tot[k] = (tot[k] || 0) + Number(it.qty[k]); }); });
+      var h = '<div class="card pj-head"><h1>📁 ' + esc(p.name) + "</h1>" + (p.location ? '<p class="small">📍 ' + esc(p.location) + "</p>" : "") +
+        '<p class="small">' + esc(t("pj_count", { n: items.length })) + " · " + esc(t("pj_updated")) + " " + esc(fmtDate(p.updated_at || p.created_at)) + "</p>" +
+        '<div class="pj-actions"><a class="btn-primary" style="text-decoration:none" href="#/calc">➕ ' + esc(t("pj_add")) + '</a><button type="button" class="btn-secondary" id="pjRen">✏️ ' + esc(t("pj_rename")) + '</button><button type="button" class="btn-secondary" id="pjDel">🗑️ ' + esc(t("pj_delete")) + "</button></div>" +
+        '<div id="pjRenBox" style="display:none"><div class="form-row"><label for="rnName">' + esc(t("pj_name")) + '<input id="rnName" maxlength="120" value="' + esc(p.name) + '"></label><label for="rnLoc">' + esc(t("f_location")) + '<input id="rnLoc" maxlength="120" value="' + esc(p.location || "") + '"></label></div><button type="button" class="btn-primary" id="rnGo">' + esc(t("pj_save_btn")) + "</button></div></div>";
+      var qrows = QTY_ROWS.filter(function (q) { return tot[q[0]] > 0; });
+      if (qrows.length) h += '<div class="card"><h3>🧱 ' + esc(t("pj_recap")) + "</h3>" + resultTable(qrows.map(function (q) { return [t(q[1]), q[2](tot[q[0]])]; })) + '<p class="small">' + esc(t("pj_recap_hint")) + "</p></div>";
+      if (d.requests && d.requests.length) h += '<div class="card"><h3>📨 ' + esc(t("pj_requests")) + '</h3><div class="calc-list">' + d.requests.map(function (r) { return requestCard(r, false); }).join("") + "</div></div>";
+      if (!items.length) h += '<div class="card"><p>' + esc(t("pj_items_empty")) + "</p></div>";
+      h += items.map(function (it) {
+        var title = (it.inputs && it.inputs.__title) || it.kind, hist = Array.isArray(it.history) ? it.history : [];
+        var sum = it.summary || [];
+        return '<div class="card pj-item"><h3>' + esc(it.label) + '</h3><p class="small">' + esc(title) + " · " + esc(t("pj_updated")) + " " + esc(fmtDate(it.updated_at || it.created_at)) + "</p>" +
+          resultTable(sum.slice(0, 10)) + (sum.length > 10 ? "<details><summary>" + esc(t("pj_more", { n: sum.length - 10 })) + "</summary>" + resultTable(sum.slice(10)) + "</details>" : "") +
+          (hist.length ? '<details class="pj-hist"><summary>🕓 ' + esc(t("pj_history", { n: hist.length })) + "</summary>" + hist.slice().reverse().map(function (v) {
+            return '<div class="pj-ver"><p class="small"><b>' + esc(fmtDate(v.at)) + "</b> — " + esc(v.label || "") + "</p>" + resultTable((v.summary || []).slice(0, 8)) + "</div>";
+          }).join("") + "</details>" : "") +
+          '<div class="pj-actions"><button type="button" class="btn-primary" data-load="' + it.id + '">✏️ ' + esc(t("pj_load")) + '</button><button type="button" class="btn-secondary" data-del="' + it.id + '">🗑️ ' + esc(t("pj_del_item")) + "</button></div></div>";
+      }).join("");
+      box.innerHTML = h;
+      box.querySelector("#pjRen").onclick = function () { var b = box.querySelector("#pjRenBox"); b.style.display = b.style.display === "none" ? "" : "none"; };
+      box.querySelector("#rnGo").onclick = function () {
+        api("updateProject", { id: p.id, name: box.querySelector("#rnName").value, location: box.querySelector("#rnLoc").value }).then(function () { toast(t("pj_saved", { p: box.querySelector("#rnName").value })); render(); }).catch(apiError);
+      };
+      box.querySelector("#pjDel").onclick = function () {
+        if (!window.confirm(t("pj_del_confirm", { p: p.name }))) return;
+        api("deleteProject", { id: p.id }).then(function () { if (editing && editing.projectId === p.id) editing = null; window.location.hash = "#/projects"; }).catch(apiError);
+      };
+      box.querySelectorAll("[data-load]").forEach(function (b) {
+        b.onclick = function () {
+          var it = items.filter(function (x) { return x.id === b.getAttribute("data-load"); })[0];
+          editing = { kind: it.kind, itemId: it.id, projectId: p.id, projectName: p.name, label: it.label };
+          pendingLoad = it;
+          window.location.hash = "#/calc";
+        };
+      });
+      box.querySelectorAll("[data-del]").forEach(function (b) {
+        b.onclick = function () {
+          if (!window.confirm(t("pj_del_item_confirm"))) return;
+          var iid = b.getAttribute("data-del");
+          api("deleteItem", { id: iid }).then(function () { if (editing && editing.itemId === iid) editing = null; render(); }).catch(apiError);
+        };
+      });
+    }).catch(function (e) { apiError(e); box.innerHTML = ""; });
+  }
+
   function viewCalc(el) {
     var dosages = [150, 250, 300, 350, 400];
     el.innerHTML =
@@ -3079,6 +3285,7 @@
       rows.push([t("r_ti_grout"), fmt(r.grout, 1) + " kg"]);
       showResult("tiRes", resultTable(rows), r);
     };
+    setTimeout(applyPendingLoad, 50);
   }
 
   // ----- Partager -----
