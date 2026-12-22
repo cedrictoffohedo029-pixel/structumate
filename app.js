@@ -283,8 +283,10 @@
     }).join("") + "</table>";
   }
 
-  function showResult(id, html) {
+  var HYP_KIND = { cRes: "concrete", mRes: "masonry", sRes: "steel", gRes: "geometry", plRes: "plaster", tiRes: "tiling", stRes: "stairs", spRes: "spiral", fdRes: "footing", bmRes: "beam", coRes: "column", slRes: "slab", piRes: "piles", dlRes: "dalot", pvRes: "pavement", brRes: "bridge" };
+  function showResult(id, html, r) {
     var box = document.getElementById(id);
+    if (html.indexOf("⚠️") !== 0 && html.indexOf('<p class="small">⚠️') !== 0 && HYP_KIND[id]) { try { html += hypBox(HYP_KIND[id], r || {}); } catch (e) { console.error(e); } }
     box.innerHTML = html;
     box.classList.add("show");
   }
@@ -2057,6 +2059,89 @@
   }
   function brSigmaLimUI(inp) { return window.SMBridge.sigmaLim(inp.fe, 0.6 + 0.06 * inp.fc, inp.fiss); }
 
+  // ===== Hypothèses, unités et matériaux locaux (sous chaque résultat) =====
+  var HA_W = { 6: 0.222, 8: 0.395, 10: 0.617, 12: 0.888, 14: 1.208, 16: 1.578, 20: 2.466, 25: 3.854, 32: 6.313 };
+  function hypBox(kind, r) {
+    var en = lang === "en";
+    function L(fr, e) { return en ? e : fr; }
+    function v(id) { var e = document.getElementById(id); return e ? num(id) : NaN; }
+    function sv(id) { var e = document.getElementById(id); return e ? e.value : ""; }
+    function brou(m3) { return Math.ceil(m3 / 0.06); }
+    var U = [], H = [], M = [];
+    var barTable = L("Barres HA en longueurs de 12 m : ", "HA bars sold in 12 m lengths: ") + [8, 10, 12, 14, 16, 20, 25].map(function (d) { return "HA" + d + " = " + fmt(HA_W[d] * 12, 1) + " kg"; }).join(" · ");
+    var tie = L("Fil d'attache recuit : ≈ 10 kg par tonne d'acier.", "Annealed tie wire: ≈ 10 kg per tonne of steel.");
+    var beton = function (dos) { dos = dos || 350; return L("Béton dosé à " + fmt(dos, 0) + " kg/m³ : " + fmt(dos / 50, 1) + " sacs de 50 kg, 0,4 m³ de sable et 0,8 m³ de gravier 5/15 ou 15/25 par m³ (≈ " + brou(0.4) + " et " + brou(0.8) + " brouettes de 60 L).",
+      "Concrete at " + fmt(dos, 0) + " kg/m³: " + fmt(dos / 50, 1) + " bags of 50 kg, 0.4 m³ of sand and 0.8 m³ of 5/15 or 15/25 gravel per m³ (≈ " + brou(0.4) + " and " + brou(0.8) + " 60 L wheelbarrows)."); };
+    var rcUnits = [L("Efforts en kN, moments en kN·m, contraintes en MPa (1 MPa = 10 bars).", "Forces in kN, moments in kN·m, stresses in MPa (1 MPa = 10 bar)."), L("Sections d'acier en cm², dimensions en m (cm pour les espacements).", "Steel areas in cm², dimensions in m (cm for spacings).")];
+    function rcHyp(fcId, feId, extra) {
+      var fc = v(fcId), fe = sv(feId);
+      return [L("Règlement BAEL 91 révisé 99 : ELU 1,35 G + 1,5 Q ; ELS G + Q.", "BAEL 91 revised 99: ULS 1.35 G + 1.5 Q; SLS G + Q."),
+        (fc > 0 ? L("Béton fc28 = " + fmt(fc, 0) + " MPa", "Concrete fc28 = " + fmt(fc, 0) + " MPa") : L("Béton fc28 = 25 MPa", "Concrete fc28 = 25 MPa")) + (fe ? L(" ; acier Fe E" + fe + " (haute adhérence).", "; Fe E" + fe + " high-bond steel.") : "."),
+        L("Poids volumique du béton armé : 25 kN/m³.", "Reinforced concrete unit weight: 25 kN/m³.")].concat(extra || []);
+    }
+    switch (kind) {
+      case "concrete":
+        U = [L("Volume en m³, ciment en kg, eau en litres.", "Volume in m³, cement in kg, water in litres.")];
+        H = [L("Volume = longueur × largeur × épaisseur × nombre, majoré de " + fmt(v("cP"), 0) + " % de pertes.", "Volume = length × width × thickness × count, plus " + fmt(v("cP"), 0) + " % waste."),
+          L("Dosage : " + fmt(v("cD"), 0) + " kg de ciment par m³ ; 0,4 m³ de sable et 0,8 m³ de gravier par m³ ; eau/ciment = 0,5.", "Mix: " + fmt(v("cD"), 0) + " kg of cement per m³; 0.4 m³ of sand and 0.8 m³ of gravel per m³; water/cement = 0.5.")];
+        M = [L("Ciment : " + fmt(r.bags, 0) + " sacs de " + fmt(v("cB"), 0) + " kg.", "Cement: " + fmt(r.bags, 0) + " bags of " + fmt(v("cB"), 0) + " kg."),
+          L("Sable : ≈ " + brou(r.sand) + " brouettes de 60 L ; gravier : ≈ " + brou(r.gravel) + " brouettes.", "Sand: ≈ " + brou(r.sand) + " wheelbarrows of 60 L; gravel: ≈ " + brou(r.gravel) + " wheelbarrows."),
+          L("Agrégats : ≈ " + fmt((r.sand + r.gravel) / 6, 1) + " camion-benne de 6 m³.", "Aggregates: ≈ " + fmt((r.sand + r.gravel) / 6, 1) + " tipper trucks of 6 m³."),
+          L("Eau : ≈ " + Math.ceil(r.water / 20) + " seaux de 20 L (" + fmt(r.water / 200, 1) + " fûts de 200 L).", "Water: ≈ " + Math.ceil(r.water / 20) + " buckets of 20 L (" + fmt(r.water / 200, 1) + " drums of 200 L).")];
+        break;
+      case "masonry":
+        var B = window.SMCalc.BLOCKS[sv("mB")] || {};
+        U = [L("Surface en m², blocs à l'unité, mortier en m³, ciment en kg.", "Area in m², blocks by unit, mortar in m³, cement in kg.")];
+        H = [L("Surface = longueur × hauteur − ouvertures ; joints de " + fmt(v("mJ"), 1) + " cm ; pertes de " + fmt(v("mP"), 0) + " %.", "Area = length × height − openings; " + fmt(v("mJ"), 1) + " cm joints; " + fmt(v("mP"), 0) + " % waste."),
+          L("Mortier de pose dosé à 350 kg/m³ ; sable ≈ 1,1 m³ par m³ de mortier.", "Laying mortar at 350 kg/m³; sand ≈ 1.1 m³ per m³ of mortar.")];
+        M = [L("Bloc retenu : " + (B.label || "") + " (" + fmt(1 / ((B.l + v("mJ") / 100) * (B.h + v("mJ") / 100)), 1) + " blocs/m²).", "Selected block: " + (B.label || "") + " (" + fmt(1 / ((B.l + v("mJ") / 100) * (B.h + v("mJ") / 100)), 1) + " blocks/m²)."),
+          L("Formats courants : parpaings creux 10, 15 et 20 × 20 × 40 cm ; briques pleines 10,5 × 22 cm.", "Common sizes: hollow blocks 10, 15 and 20 × 20 × 40 cm; solid bricks 10.5 × 22 cm."),
+          L("Ciment : " + Math.ceil(r.mortarCement / 50) + " sacs de 50 kg ; sable : ≈ " + brou(r.mortar * 1.1) + " brouettes de 60 L.", "Cement: " + Math.ceil(r.mortarCement / 50) + " bags of 50 kg; sand: ≈ " + brou(r.mortar * 1.1) + " wheelbarrows of 60 L.")];
+        break;
+      case "steel":
+        var d = v("sD");
+        U = [L("Diamètre en mm, longueurs en m, masses en kg.", "Diameter in mm, lengths in m, weights in kg.")];
+        H = [L("Masse linéique = 0,00617 × φ² kg/m (acier à 7 850 kg/m³).", "Unit weight = 0.00617 × φ² kg/m (steel at 7,850 kg/m³)."), L("Barres découpées dans des longueurs de 12 m ; les chutes ne sont pas réutilisées.", "Bars cut from 12 m lengths; offcuts are not reused.")];
+        M = [L("Une barre HA" + fmt(d, 0) + " de 12 m pèse " + fmt(0.00617 * d * d * 12, 1) + " kg ; à commander : " + fmt(r.bars12, 0) + " barres.", "One 12 m HA" + fmt(d, 0) + " bar weighs " + fmt(0.00617 * d * d * 12, 1) + " kg; to order: " + fmt(r.bars12, 0) + " bars."),
+          L("Fil d'attache : ≈ " + fmt(Math.max(0.5, r.total / 100), 1) + " kg.", "Tie wire: ≈ " + fmt(Math.max(0.5, r.total / 100), 1) + " kg."), barTable];
+        break;
+      case "geometry":
+        U = [L("Dimensions en m, surfaces en m², volumes en m³.", "Dimensions in m, areas in m², volumes in m³.")];
+        H = [L("Rectangle : S = L × l ; cercle : S = π D² / 4 ; volume = S × hauteur.", "Rectangle: A = L × W; circle: A = π D² / 4; volume = A × height.")];
+        M = [L("1 m³ = 1 000 L ≈ 17 brouettes de 60 L.", "1 m³ = 1,000 L ≈ 17 wheelbarrows of 60 L.")];
+        break;
+      case "plaster":
+        U = [L("Surface en m², mortier et sable en m³, ciment en kg.", "Area in m², mortar and sand in m³, cement in kg.")];
+        H = [L("Mortier = surface × épaisseur (" + fmt(v("plT"), 1) + " cm), majoré de " + fmt(v("plP"), 0) + " % de pertes ; dosage " + fmt(v("plD"), 0) + " kg/m³ ; sable ≈ 1,1 m³ par m³.", "Mortar = area × thickness (" + fmt(v("plT"), 1) + " cm), plus " + fmt(v("plP"), 0) + " % waste; mix " + fmt(v("plD"), 0) + " kg/m³; sand ≈ 1.1 m³ per m³.")];
+        M = [L("Ciment : " + fmt(r.bags, 0) + " sacs de " + fmt(v("plB"), 0) + " kg ; sable : ≈ " + brou(r.sand) + " brouettes de 60 L.", "Cement: " + fmt(r.bags, 0) + " bags of " + fmt(v("plB"), 0) + " kg; sand: ≈ " + brou(r.sand) + " wheelbarrows of 60 L."),
+          L("Enduit courant : 1,5 à 2 cm en extérieur, 1 à 1,5 cm en intérieur.", "Usual render: 1.5 to 2 cm outside, 1 to 1.5 cm inside.")];
+        break;
+      case "tiling":
+        U = [L("Surface en m², carreaux à l'unité, colle et joint en kg.", "Area in m², tiles by unit, adhesive and grout in kg.")];
+        H = [L("Joints de " + fmt(v("tiJ"), 0) + " mm, carreaux de " + fmt(v("tiT"), 0) + " mm d'épaisseur, " + fmt(v("tiP"), 0) + " % de pertes pour les coupes.", fmt(v("tiJ"), 0) + " mm joints, " + fmt(v("tiT"), 0) + " mm thick tiles, " + fmt(v("tiP"), 0) + " % waste for cuts."),
+          L("Colle : ≈ 5 kg/m² en simple encollage ; joint de masse volumique 1,6 kg/L.", "Adhesive: ≈ 5 kg/m² single buttering; grout density 1.6 kg/L.")];
+        M = [L("Colle en sacs de 25 kg : " + fmt(r.adhesiveBags, 0) + " sacs.", "Adhesive in 25 kg bags: " + fmt(r.adhesiveBags, 0) + " bags."), L("Formats courants : 30 × 30, 40 × 40, 45 × 45 et 60 × 60 cm ; un carton couvre en général 1 à 1,5 m².", "Common sizes: 30 × 30, 40 × 40, 45 × 45 and 60 × 60 cm; a box usually covers 1 to 1.5 m².")];
+        break;
+      case "stairs": case "spiral":
+        U = [L("Hauteurs et giron en cm, longueurs en m, charges en kN/m².", "Rise and going in cm, lengths in m, loads in kN/m².")];
+        H = [L("Confort : loi de Blondel 2h + g = 60 à 64 cm ; hauteur de marche 16 à 18 cm.", "Comfort: Blondel rule 2r + g = 60 to 64 cm; rise 16 to 18 cm."), L("Paillasse calculée au BAEL 91 révisé 99 (ELU 1,35 G + 1,5 Q) ; charge d'exploitation " + fmt(v(kind === "stairs" ? "stQ" : "spQ"), 1) + " kN/m².", "Waist slab designed to BAEL 91 revised 99 (ULS 1.35 G + 1.5 Q); live load " + fmt(v(kind === "stairs" ? "stQ" : "spQ"), 1) + " kN/m².")];
+        M = [beton(350), barTable];
+        break;
+      case "footing": H = rcHyp(null, "fdFe", [L("Contrainte admissible du sol : " + fmt(v("fdq"), 0) + " kPa (" + fmt(v("fdq") / 100, 2) + " bar).", "Allowable soil pressure: " + fmt(v("fdq"), 0) + " kPa (" + fmt(v("fdq") / 100, 2) + " bar)."), L("Béton de propreté de 5 cm dosé à 150 kg/m³ sous la semelle.", "5 cm blinding concrete at 150 kg/m³ under the footing.")]); U = rcUnits; M = [beton(350), barTable, tie]; break;
+      case "beam": H = rcHyp("bmFc", "bmFe"); U = rcUnits; M = [beton(350), barTable, tie]; break;
+      case "column": H = rcHyp("coFc", "coFe", [L("Longueur de flambement l0 = " + fmt(v("coL"), 2) + " m × coefficient k.", "Buckling length l0 = " + fmt(v("coL"), 2) + " m × factor k.")]); U = rcUnits; M = [beton(350), barTable, tie]; break;
+      case "slab": H = rcHyp("slFc", "slFe", [L("Charges : G = " + fmt(v("slG"), 2) + " kN/m² (hors poids propre), Q = " + fmt(v("slQ"), 2) + " kN/m².", "Loads: G = " + fmt(v("slG"), 2) + " kN/m² (excl. self-weight), Q = " + fmt(v("slQ"), 2) + " kN/m².")]); U = rcUnits; M = [beton(350), barTable, L("Hourdis courants : 16 + 4 et 20 + 5 cm (corps creux + table de compression).", "Common hollow-block floors: 16 + 4 and 20 + 5 cm (hollow blocks + topping).")]; break;
+      case "piles": H = rcHyp("piFc", null, [L("Capacité portante : pointe qp = " + fmt(v("piQp"), 1) + " MPa et frottement qs = " + fmt(v("piQs"), 0) + " kPa ; coefficients de sécurité du Fascicule 62 titre V.", "Bearing capacity: tip qp = " + fmt(v("piQp"), 1) + " MPa and skin friction qs = " + fmt(v("piQs"), 0) + " kPa; Fascicule 62 Title V safety factors.")]); U = rcUnits; M = [beton(400), barTable]; break;
+      case "dalot": U = rcUnits.concat([L("Charges routières en tonnes (1 t = 9,81 kN).", "Traffic loads in tonnes (1 t = 9.81 kN).")]); H = [L("Charges routières du Fascicule 61 titre II (A, Bc, Bt, Br, Mc120) ; BAEL 91 révisé 99.", "Fascicule 61 Title II traffic loads (A, Bc, Bt, Br, Mc120); BAEL 91 revised 99."), L("Remblai γ = " + fmt(v("dlGs"), 0) + " kN/m³, φ = " + fmt(v("dlPhi"), 0) + "° ; béton fc28 = " + fmt(v("dlFc"), 0) + " MPa ; acier Fe E" + sv("dlFe") + ".", "Fill γ = " + fmt(v("dlGs"), 0) + " kN/m³, φ = " + fmt(v("dlPhi"), 0) + "°; concrete fc28 = " + fmt(v("dlFc"), 0) + " MPa; Fe E" + sv("dlFe") + " steel.")]; M = [beton(400), barTable, tie]; break;
+      case "pavement": U = [L("Épaisseurs en cm, modules en MPa, trafic en poids lourds par jour et en essieux de 13 t.", "Thicknesses in cm, moduli in MPa, traffic in heavy vehicles per day and 13 t axles.")]; H = [L("Méthode LCPC-SETRA 1994 (Alizé) : modèle multicouche élastique de Burmister ; durée de vie et risque de calcul selon les données saisies.", "LCPC-SETRA 1994 method (Alizé): Burmister multilayer elastic model; design life and risk as entered."), L("Plate-forme : CBR = " + fmt(v("pvCbr"), 0) + " %.", "Subgrade: CBR = " + fmt(v("pvCbr"), 0) + " %.")]; M = [L("Matériaux courants en Afrique de l'Ouest : graveleux latéritique (fondation), grave concassée 0/31,5 (base), béton bitumineux 0/10 ou 0/14 (roulement).", "Common West African materials: lateritic gravel (subbase), 0/31.5 crushed stone (base), 0/10 or 0/14 asphalt concrete (wearing course)."), L("Graveleux latéritique : CBR ≥ 30 % en fondation, ≥ 80 % en base s'il est amélioré au ciment.", "Lateritic gravel: CBR ≥ 30 % for subbase, ≥ 80 % for base when cement-improved.")]; break;
+      case "bridge": U = rcUnits.concat([L("Charges routières en tonnes (1 t = 9,81 kN).", "Traffic loads in tonnes (1 t = 9.81 kN).")]); H = [L("Charges du Fascicule 61 titre II ; BAEL 91 révisé 99 ; EN 1992-1-1 § 5.8 pour le second ordre des fûts.", "Fascicule 61 Title II loads; BAEL 91 revised 99; EN 1992-1-1 § 5.8 for second-order effects in columns."), L("Béton fc28 = " + fmt(v("brFc"), 0) + " MPa ; acier Fe E" + sv("brFe") + " ; enrobage " + fmt(v("brCv") * 100, 0) + " cm.", "Concrete fc28 = " + fmt(v("brFc"), 0) + " MPa; Fe E" + sv("brFe") + " steel; " + fmt(v("brCv") * 100, 0) + " cm cover.")]; M = [beton(400), barTable, tie]; break;
+    }
+    if (!U.length && !H.length && !M.length) return "";
+    function sec(title, arr) { return arr.length ? "<h4>" + esc(title) + "</h4><ul>" + arr.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul>" : ""; }
+    return '<details class="hyp" open><summary>📐 ' + esc(L("Hypothèses, unités et matériaux locaux", "Assumptions, units and local materials")) + "</summary>" +
+      sec(L("Unités", "Units"), U) + sec(L("Hypothèses de calcul", "Design assumptions"), H) + sec(L("Matériaux et formats locaux", "Local materials and sizes"), M) + "</details>";
+  }
+
   function viewCalc(el) {
     var dosages = [150, 250, 300, 350, 400];
     el.innerHTML =
@@ -2337,7 +2422,7 @@
         [t("r_sand"), fmt(r.sand, 2) + " m³"],
         [t("r_gravel"), fmt(r.gravel, 2) + " m³"],
         [t("r_water"), fmt(r.water, 0) + " L"]
-      ]));
+      ]), r);
     };
 
     document.getElementById("mGo").onclick = function () {
@@ -2351,7 +2436,7 @@
         [t("r_blocks"), fmt(r.blocks, 0)],
         [t("r_mortar"), fmt(r.mortar, 3) + " m³"],
         [t("r_mortar_cement"), fmt(r.mortarCement, 0) + " kg"]
-      ]));
+      ]), r);
     };
 
     document.getElementById("sGo").onclick = function () {
@@ -2362,7 +2447,7 @@
         [t("r_total_len"), fmt(r.totalLen, 2) + " m"],
         [t("r_total_w"), fmt(r.total, 1) + " kg"],
         [t("r_bars12"), fmt(r.bars12, 0)]
-      ]));
+      ]), r);
     };
 
     var gS = document.getElementById("gS");
@@ -2981,7 +3066,7 @@
         [t("r_cement"), fmt(r.cement, 0) + " kg"],
         [t("r_bags"), fmt(r.bags, 0)],
         [t("r_sand"), fmt(r.sand, 2) + " m³"]
-      ]));
+      ]), r);
     };
 
     document.getElementById("tiGo").onclick = function () {
@@ -2992,7 +3077,7 @@
       if (r.boxes !== null) rows.push([t("r_ti_boxes"), fmt(r.boxes, 0)]);
       rows.push([t("r_ti_adhesive"), fmt(r.adhesive, 0) + " kg (" + fmt(r.adhesiveBags, 0) + " × 25 kg)"]);
       rows.push([t("r_ti_grout"), fmt(r.grout, 1) + " kg"]);
-      showResult("tiRes", resultTable(rows));
+      showResult("tiRes", resultTable(rows), r);
     };
   }
 

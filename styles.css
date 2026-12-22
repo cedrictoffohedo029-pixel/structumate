@@ -316,3 +316,11 @@ body.nc-open-body { overflow: hidden; }
 .nc-grid th { background: #f1f4f8; border: 1px solid #d9dee5; padding: 5px 6px; text-align: left; }
 .nc-grid td { border: 1px solid #e3e8ef; padding: 4px 6px; }
 .card h4 { margin: 14px 0 4px; font-size: 0.95rem; color: var(--navy, #1e3a5f); }
+
+/* Hypothèses et matériaux locaux */
+.hyp { margin-top: 14px; border: 1px solid #d7e3ee; background: #f6f9fc; border-radius: 10px; padding: 10px 14px; font-size: .92rem; }
+.hyp summary { cursor: pointer; font-weight: 700; color: #1e3a5f; }
+.hyp h4 { margin: 10px 0 4px; font-size: .9rem; color: #0e7a55; }
+.hyp ul { margin: 0; padding-left: 18px; }
+.hyp li { margin: 2px 0; line-height: 1.45; }
+@media print { .hyp { break-inside: avoid; } }
