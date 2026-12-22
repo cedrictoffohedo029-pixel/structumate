@@ -3554,12 +3554,45 @@
   }
 
   // ----- Mes demandes -----
+  // ----- Frise d'avancement d'une demande -----
+  var ST_ORDER = ["new", "quoted", "deposit_paid", "milestone_due", "milestone_paid", "delivered", "completed"];
+  function reqSteps(r, payments, files) {
+    var pos = ST_ORDER.indexOf(r.status), hasMil = r.milestone_pct > 0;
+    function paid(kind) { var p = (payments || []).filter(function (x) { return x.kind === kind && x.status === "completed"; })[0]; return p ? p.created_at : null; }
+    var dlv = (files || []).filter(function (f) { return f.kind === "deliverable"; })[0];
+    var steps = [
+      { k: "tl_sent", done: true, at: r.created_at },
+      { k: "tl_offer", done: pos >= 1, info: r.quote_amount ? fmt(r.quote_amount) + " π" + (r.quote_days ? " · " + t("est_days_v", { n: r.quote_days }) : "") : "" },
+      { k: "tl_deposit", done: pos >= 2, at: paid("deposit"), info: r.deposit_amount ? fmt(r.deposit_amount) + " π" : "" }
+    ];
+    if (hasMil) steps.push({ k: "tl_milestone", done: pos >= 4, at: paid("milestone"), info: r.milestone_amount ? fmt(r.milestone_amount) + " π" : "" });
+    steps.push({ k: "tl_delivered", done: pos >= 5, at: dlv ? dlv.created_at : null });
+    steps.push({ k: "tl_balance", done: pos >= 6, at: paid("balance"), info: r.balance_amount ? fmt(r.balance_amount) + " π" : "" });
+    var cur = -1; steps.forEach(function (st, i) { if (st.done) cur = i; });
+    return { steps: steps, cur: cur, cancelled: r.status === "cancelled" };
+  }
+  function timelineHtml(r, payments, files) {
+    var d = reqSteps(r, payments, files);
+    return '<ol class="timeline' + (d.cancelled ? " cancelled" : "") + '">' + d.steps.map(function (st, i) {
+      var cls = st.done ? "done" : (i === d.cur + 1 && !d.cancelled ? "next" : "");
+      return '<li class="' + cls + '"><span class="dot">' + (st.done ? "✓" : i + 1) + '</span><div><b>' + esc(t(st.k)) + "</b>" +
+        (st.at ? '<span class="small"> · ' + esc(fmtDate(st.at)) + "</span>" : "") + (st.info ? '<div class="small">' + esc(st.info) + "</div>" : "") + "</div></li>";
+    }).join("") + "</ol>" + (d.cancelled ? '<p class="small">✖ ' + esc(t("st_cancelled")) + "</p>" : "");
+  }
+  function progressMini(r) {
+    var d = reqSteps(r, [], []);
+    if (d.cancelled) return "";
+    var n = d.steps.length, k = d.cur + 1;
+    return '<div class="progress-mini"><span style="width:' + Math.round(100 * k / n) + '%"></span></div><div class="small">' +
+      esc(t("tl_step", { k: k, n: n })) + " · " + esc(k >= n ? t("tl_done") : t("tl_next", { s: t(d.steps[k].k) })) + "</div>";
+  }
+
   function requestCard(r, showUser) {
     return '<a class="card req-card" href="#/req/' + esc(r.id) + '">' +
       '<div class="req-head"><strong>' + esc(r.title) + "</strong>" + statusBadge(r.status) + "</div>" +
       '<div class="small">' + esc(serviceName(r.service)) + " · " + esc(fmtDate(r.created_at)) +
       (showUser ? " · @" + esc(r.username) : "") +
-      (r.quote_amount ? " · " + esc(fmt(r.quote_amount)) + " π" : "") + "</div></a>";
+      (r.quote_amount ? " · " + esc(fmt(r.quote_amount)) + " π" : "") + "</div>" + progressMini(r) + "</a>";
   }
 
   function viewMy(el) {
@@ -3632,7 +3665,8 @@
     html += '<p class="lead">' + esc(serviceName(r.service)) +
       (r.location ? " · 📍 " + esc(r.location) : "") + " · " + esc(fmtDate(r.created_at)) +
       (d.isAdmin ? " · @" + esc(r.username) : "") + "</p>";
-    html += '<div class="card"><div class="req-head">' + statusBadge(r.status) + "</div><p>" + esc(t("st_" + r.status + "_help")) + "</p></div>";
+    html += '<div class="card"><div class="req-head">' + statusBadge(r.status) + "</div><p>" + esc(t("st_" + r.status + "_help")) + "</p>" +
+      '<h3 style="margin-top:12px">🗂️ ' + esc(t("tl_title")) + "</h3>" + timelineHtml(r, d.payments, d.files) + "</div>";
 
     if (r.project_id && d.isOwner) html += '<p class="small" style="margin-top:10px">📁 <a href="#/project/' + esc(r.project_id) + '">' + esc(t("est_open_project")) + "</a></p>";
     html += '<div class="card" style="margin-top:14px"><h3>' + esc(t("d_description")) + '</h3><p class="pre">' + esc(r.description) + "</p></div>";

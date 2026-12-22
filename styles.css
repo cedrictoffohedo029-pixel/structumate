@@ -341,3 +341,17 @@ body.nc-open-body { overflow: hidden; }
 .offer .steps { margin: 8px 0 0; padding-left: 20px; }
 .offer .steps li { margin: 4px 0; }
 .card.est { margin-top: 14px; background: #f6f9fc; }
+
+/* Frise d'avancement */
+.timeline { list-style: none; margin: 8px 0 0; padding: 0; }
+.timeline li { display: flex; gap: 10px; align-items: flex-start; position: relative; padding: 0 0 14px; color: var(--muted, #6b7785); }
+.timeline li:not(:last-child)::before { content: ""; position: absolute; left: 13px; top: 28px; bottom: 0; width: 2px; background: #d7e3ee; }
+.timeline li.done { color: inherit; }
+.timeline li.done:not(:last-child)::before { background: var(--green); }
+.timeline .dot { flex: 0 0 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: .85rem; background: #e7edf3; color: #5b6773; }
+.timeline li.done .dot { background: var(--green); color: #fff; }
+.timeline li.next .dot { background: #fff; border: 2px solid var(--green); color: var(--green); }
+.timeline li.next { color: inherit; }
+.timeline.cancelled { opacity: .55; }
+.progress-mini { height: 6px; background: #e7edf3; border-radius: 3px; margin-top: 8px; overflow: hidden; }
+.progress-mini span { display: block; height: 100%; background: var(--green); }
