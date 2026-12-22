@@ -335,3 +335,9 @@ body.nc-open-body { overflow: hidden; }
 .pj-item table, .pj-ver table { font-size: .9rem; }
 .pj-hist { margin-top: 8px; }
 .pj-ver { border-left: 3px solid #d7e3ee; padding-left: 10px; margin: 8px 0; }
+
+/* Offre et estimation jointe */
+.offer { border-left: 4px solid var(--green); }
+.offer .steps { margin: 8px 0 0; padding-left: 20px; }
+.offer .steps li { margin: 4px 0; }
+.card.est { margin-top: 14px; background: #f6f9fc; }

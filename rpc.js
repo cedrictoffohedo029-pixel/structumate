@@ -258,6 +258,19 @@ const actions = {
       description: str(p.description, 4000, true),
       location: str(p.location, 120, false) || null
     };
+    // Lien vers un projet et estimation d'origine (colonnes ajoutées par supabase-update-v4.sql)
+    if (p.projectId) row.project_id = (await loadProject(user, p.projectId)).id;
+    if (p.estimate && typeof p.estimate === "object") {
+      const e = p.estimate;
+      const kind = str(e.kind, 4, false);
+      row.estimate = {
+        kind: ITEM_KINDS.indexOf(kind) !== -1 ? kind : null,
+        title: str(e.title, 120, false),
+        label: str(e.label, 120, false),
+        itemId: e.itemId && UUID.test(String(e.itemId)) ? String(e.itemId) : null,
+        summary: cleanSummary(e.summary || [])
+      };
+    }
     const rows = await db("POST", "requests", row);
     return withAmounts(rows[0]);
   },
@@ -533,6 +546,12 @@ const actions = {
     };
     // colonne ajoutée par supabase-update-v3.sql : envoyée seulement si utilisée (ou pour la remettre à 0)
     if (mPct > 0 || milestonePct(req) > 0) fields.milestone_pct = mPct;
+    // offre détaillée : délai et périmètre (colonnes ajoutées par supabase-update-v5.sql)
+    const days = Math.round(Number(p.days) || 0);
+    if (!(days >= 0 && days <= 365)) throw httpErr(400, "invalid_days");
+    const scope = str(p.scope, 2000, false);
+    if (days > 0 || req.quote_days) fields.quote_days = days > 0 ? days : null;
+    if (scope || req.quote_scope) fields.quote_scope = scope || null;
     const updated = await setRequest(req.id, fields);
     return withAmounts(updated);
   },

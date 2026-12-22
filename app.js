@@ -2151,9 +2151,14 @@
   }
 
   // ===== Projets de chantier : enregistrer et mettre à jour les calculs =====
-  var lastR = {}, editing = null, pendingLoad = null;
+  var lastR = {}, editing = null, pendingLoad = null, pendingEstimate = null;
+  var KIND_SERVICE = { c: "es", m: "es", s: "es", g: "es", pl: "es", ti: "es", st: "ba", sp: "ba", fd: "ba", bm: "ba", co: "ba", sl: "ba", pi: "ba", br: "oa", dl: "oa", pv: "ch" };
+  function startRequest(est) {
+    pendingEstimate = est;
+    window.location.hash = "#/request/" + (KIND_SERVICE[est.kind] || "ba");
+  }
   function saveBar(k) {
-    var h = '<div class="proj-save"><button type="button" class="btn-secondary" data-proj-save="' + k + '">💾 ' + esc(t("pj_save")) + "</button>";
+    var h = '<div class="proj-save"><button type="button" class="btn-secondary" data-proj-save="' + k + '">💾 ' + esc(t("pj_save")) + '</button><button type="button" class="btn-secondary" data-proj-req="' + k + '">📨 ' + esc(t("est_request")) + "</button>";
     if (editing && editing.kind === k) h += ' <span class="small">✏️ ' + esc(t("pj_editing", { l: editing.label, p: editing.projectName })) + "</span>";
     return h + "</div>";
   }
@@ -2238,7 +2243,13 @@
   }
   document.addEventListener("click", function (e) {
     var b = e.target.closest && e.target.closest("[data-proj-save]");
-    if (b) { e.preventDefault(); saveToProject(b.getAttribute("data-proj-save")); }
+    if (b) { e.preventDefault(); saveToProject(b.getAttribute("data-proj-save")); return; }
+    var q = e.target.closest && e.target.closest("[data-proj-req]");
+    if (q) {
+      e.preventDefault();
+      var k = q.getAttribute("data-proj-req"), inp = captureInputs(k);
+      startRequest({ kind: k, title: inp.__title, label: editing && editing.kind === k ? editing.label : "", summary: captureSummary(k), projectId: editing && editing.kind === k ? editing.projectId : null, itemId: editing && editing.kind === k ? editing.itemId : null });
+    }
   });
   function applyPendingLoad() {
     if (!pendingLoad) return;
@@ -2319,7 +2330,7 @@
           (hist.length ? '<details class="pj-hist"><summary>🕓 ' + esc(t("pj_history", { n: hist.length })) + "</summary>" + hist.slice().reverse().map(function (v) {
             return '<div class="pj-ver"><p class="small"><b>' + esc(fmtDate(v.at)) + "</b> — " + esc(v.label || "") + "</p>" + resultTable((v.summary || []).slice(0, 8)) + "</div>";
           }).join("") + "</details>" : "") +
-          '<div class="pj-actions"><button type="button" class="btn-primary" data-load="' + it.id + '">✏️ ' + esc(t("pj_load")) + '</button><button type="button" class="btn-secondary" data-del="' + it.id + '">🗑️ ' + esc(t("pj_del_item")) + "</button></div></div>";
+          '<div class="pj-actions"><button type="button" class="btn-primary" data-load="' + it.id + '">✏️ ' + esc(t("pj_load")) + '</button><button type="button" class="btn-secondary" data-req-item="' + it.id + '">📨 ' + esc(t("est_request")) + '</button><button type="button" class="btn-secondary" data-del="' + it.id + '">🗑️ ' + esc(t("pj_del_item")) + "</button></div></div>";
       }).join("");
       box.innerHTML = h;
       box.querySelector("#pjRen").onclick = function () { var b = box.querySelector("#pjRenBox"); b.style.display = b.style.display === "none" ? "" : "none"; };
@@ -2336,6 +2347,12 @@
           editing = { kind: it.kind, itemId: it.id, projectId: p.id, projectName: p.name, label: it.label };
           pendingLoad = it;
           window.location.hash = "#/calc";
+        };
+      });
+      box.querySelectorAll("[data-req-item]").forEach(function (b) {
+        b.onclick = function () {
+          var it = items.filter(function (x) { return x.id === b.getAttribute("data-req-item"); })[0];
+          startRequest({ kind: it.kind, title: (it.inputs && it.inputs.__title) || "", label: it.label, summary: it.summary || [], projectId: p.id, itemId: it.id, projectName: p.name, location: p.location });
         };
       });
       box.querySelectorAll("[data-del]").forEach(function (b) {
@@ -3474,7 +3491,14 @@
       '<div id="rBox"></div>';
     var box = el.querySelector("#rBox");
     if (needLogin(box)) return;
-    box.innerHTML =
+    var est = pendingEstimate;
+    var offer = '<div class="card offer"><h3>🧾 ' + esc(t("est_offer_t")) + "</h3><p><b>" + esc(t("est_scope")) + "</b></p><ul>" + t("s_" + svc + "_l").map(function (i) { return "<li>" + esc(i) + "</li>"; }).join("") + "</ul>" +
+      "<ol class=\"steps\"><li>" + esc(t("est_step1")) + "</li><li>" + esc(t("est_step2")) + "</li><li>" + esc(t("est_step3")) + "</li></ol></div>";
+    var estCard = est ? '<div class="card est"><h3>📎 ' + esc(t("est_attached")) + "</h3><p class=\"small\">" + esc((est.title || "") + (est.label ? " – " + est.label : "")) + "</p>" + resultTable((est.summary || []).slice(0, 20)) +
+      (est.summary && est.summary.length > 20 ? '<p class="small">' + esc(t("pj_more", { n: est.summary.length - 20 })) + "</p>" : "") +
+      '<label for="rProj">' + esc(t("est_link_project")) + '<select id="rProj"><option value="">— ' + esc(t("est_no_project")) + " —</option></select></label>" +
+      '<button type="button" class="btn-secondary small" id="rEstDrop">✖ ' + esc(t("est_drop")) + "</button></div>" : "";
+    box.innerHTML = offer + estCard +
       '<div class="card">' +
       '<label for="rTitle">' + esc(t("f_req_title")) + '<input id="rTitle" maxlength="120" placeholder="' + esc(t("f_req_title_ph")) + '"></label>' +
       '<label for="rDesc">' + esc(t("f_req_desc")) + '<textarea id="rDesc" rows="7" maxlength="4000" placeholder="' + esc(t("f_req_desc_ph")) + '"></textarea></label>' +
@@ -3484,6 +3508,18 @@
       '<p class="small">' + esc(t("privacy_hint")) + "</p>" +
       '<button class="btn-primary" id="rGo" type="button">' + esc(t("req_send")) + '</button> <span class="small" id="rStatus"></span>' +
       "</div>";
+    if (est) {
+      var defTitle = (est.label || (est.title || "").replace(/^[^\wÀ-ÿ]+/, "")).slice(0, 120);
+      el.querySelector("#rTitle").value = defTitle;
+      el.querySelector("#rDesc").value = t("est_desc", { c: (est.title || "").replace(/^[^\wÀ-ÿ]+/, "") });
+      if (est.location) el.querySelector("#rLoc").value = est.location;
+      api("myProjects").then(function (list) {
+        var sel = el.querySelector("#rProj");
+        if (!sel) return;
+        sel.innerHTML += list.map(function (p) { return '<option value="' + p.id + '"' + (p.id === est.projectId ? " selected" : "") + ">" + esc(p.name) + "</option>"; }).join("");
+      }).catch(function () {});
+      el.querySelector("#rEstDrop").onclick = function () { pendingEstimate = null; est = null; el.querySelector(".card.est").remove(); };
+    }
     el.querySelector("#rGo").onclick = function () {
       var btn = this;
       var title = el.querySelector("#rTitle").value.trim();
@@ -3493,12 +3529,19 @@
       var status = el.querySelector("#rStatus");
       btn.disabled = true;
       var created;
-      api("createRequest", { service: svc, title: title, description: desc, location: el.querySelector("#rLoc").value })
+      var extra = {};
+      if (est) {
+        extra.estimate = { kind: est.kind, title: est.title, label: est.label, itemId: est.itemId, summary: (est.summary || []).slice(0, 60) };
+        var ps = el.querySelector("#rProj");
+        if (ps && ps.value) extra.projectId = ps.value;
+      }
+      api("createRequest", Object.assign({ service: svc, title: title, description: desc, location: el.querySelector("#rLoc").value }, extra))
         .then(function (req) {
           created = req;
           return uploadAll(req.id, files, "client", status);
         })
         .then(function () {
+          pendingEstimate = null;
           toast(t("req_sent"));
           window.location.hash = "#/req/" + created.id;
         })
@@ -3591,15 +3634,21 @@
       (d.isAdmin ? " · @" + esc(r.username) : "") + "</p>";
     html += '<div class="card"><div class="req-head">' + statusBadge(r.status) + "</div><p>" + esc(t("st_" + r.status + "_help")) + "</p></div>";
 
+    if (r.project_id && d.isOwner) html += '<p class="small" style="margin-top:10px">📁 <a href="#/project/' + esc(r.project_id) + '">' + esc(t("est_open_project")) + "</a></p>";
     html += '<div class="card" style="margin-top:14px"><h3>' + esc(t("d_description")) + '</h3><p class="pre">' + esc(r.description) + "</p></div>";
+    if (r.estimate && r.estimate.summary && r.estimate.summary.length) {
+      html += '<div class="card est" style="margin-top:14px"><h3>📎 ' + esc(t("est_attached")) + '</h3><p class="small">' + esc((r.estimate.title || "") + (r.estimate.label ? " – " + r.estimate.label : "")) + "</p>" + resultTable(r.estimate.summary.slice(0, 20)) +
+        (r.estimate.summary.length > 20 ? "<details><summary>" + esc(t("pj_more", { n: r.estimate.summary.length - 20 })) + "</summary>" + resultTable(r.estimate.summary.slice(20)) + "</details>" : "") + "</div>";
+    }
 
     if (r.quote_amount) {
       html += '<div class="card" style="margin-top:14px"><h3>💳 ' + esc(t("d_quote")) + "</h3>" +
-        resultTable([
+        (r.quote_scope ? "<p><b>" + esc(t("est_scope")) + '</b></p><p class="pre">' + esc(r.quote_scope) + "</p>" : "") +
+        resultTable((r.quote_days ? [[t("est_days"), t("est_days_v", { n: r.quote_days })]] : []).concat([
           [t("d_total"), fmt(r.quote_amount) + " π"],
           [t("d_deposit", { p: r.deposit_pct }), fmt(r.deposit_amount) + " π"]
         ].concat(r.milestone_pct > 0 ? [[t("d_milestone", { p: r.milestone_pct }), fmt(r.milestone_amount) + " π"]] : [])
-         .concat([[t("d_balance", { p: 100 - r.deposit_pct - (r.milestone_pct || 0) }), fmt(r.balance_amount) + " π"]])).replace("<table>", '<table class="plain">') +
+         .concat([[t("d_balance", { p: 100 - r.deposit_pct - (r.milestone_pct || 0) }), fmt(r.balance_amount) + " π"]]))).replace("<table>", '<table class="plain">') +
         (r.quote_note ? '<p class="pre">' + esc(r.quote_note) + "</p>" : "");
       if (d.isOwner && ["quoted", "milestone_due", "delivered"].indexOf(r.status) !== -1) {
         html += '<p class="small">' + esc(t("getpi_hint")) + ' <a href="#/get-pi">' + esc(t("getpi_link")) + "</a></p>";
@@ -3675,6 +3724,8 @@
           '<label for="qMil">' + esc(t("f_milestone_pct")) + '<input id="qMil" type="number" min="0" max="80" step="5" value="' + esc(r.milestone_pct || 0) + '"></label>' +
           "</div>" +
           '<p class="small">' + esc(t("f_schedule_hint")) + "</p>" +
+          '<label for="qDays">' + esc(t("f_quote_days")) + '<input id="qDays" type="number" min="1" max="365" step="1" value="' + esc(r.quote_days || "") + '"></label>' +
+          '<label for="qScope">' + esc(t("f_quote_scope")) + '<textarea id="qScope" rows="4" maxlength="2000">' + esc(r.quote_scope || t("s_" + r.service + "_l").map(function (i) { return "• " + i; }).join("\n")) + "</textarea></label>" +
           '<label for="qNote">' + esc(t("f_quote_note")) + '<textarea id="qNote" rows="4" maxlength="3000">' + esc(r.quote_note || "") + "</textarea></label>" +
           '<button class="btn-primary small" type="button" id="qGo">' + esc(t("adm_send_quote")) + "</button> " +
           '<button class="btn-secondary small" type="button" id="cGo2">' + esc(t("adm_cancel")) + "</button>";
@@ -3742,7 +3793,9 @@
       if (!(amount > 0)) return toast(t("err_invalid_amount"));
       if (mil < 0 || mil > 80 || pct + mil > 100) return toast(t("err_invalid_pct"));
       qGo.disabled = true;
-      api("adminQuote", { id: r.id, amount: amount, depositPct: pct, milestonePct: mil, note: box.querySelector("#qNote").value })
+      var days = Number(box.querySelector("#qDays").value) || 0;
+      if (days < 0 || days > 365) { qGo.disabled = false; return toast(t("err_invalid_days")); }
+      api("adminQuote", { id: r.id, amount: amount, depositPct: pct, milestonePct: mil, note: box.querySelector("#qNote").value, days: days, scope: box.querySelector("#qScope").value })
         .then(function () { toast(t("adm_quote_sent")); render(); })
         .catch(apiError)
         .finally(function () { qGo.disabled = false; });
