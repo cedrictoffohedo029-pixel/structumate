@@ -355,3 +355,5 @@ body.nc-open-body { overflow: hidden; }
 .timeline.cancelled { opacity: .55; }
 .progress-mini { height: 6px; background: #e7edf3; border-radius: 3px; margin-top: 8px; overflow: hidden; }
 .progress-mini span { display: block; height: 100%; background: var(--green); }
+.proj-save .btn-secondary { background: #fff; border: 1px solid #c3d2e0; box-shadow: 0 1px 2px rgba(16,40,70,.06); }
+.proj-save .btn-secondary:hover { border-color: var(--green); }
