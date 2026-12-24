@@ -357,3 +357,26 @@ body.nc-open-body { overflow: hidden; }
 .progress-mini span { display: block; height: 100%; background: var(--green); }
 .proj-save .btn-secondary { background: #fff; border: 1px solid #c3d2e0; box-shadow: 0 1px 2px rgba(16,40,70,.06); }
 .proj-save .btn-secondary:hover { border-color: var(--green); }
+
+/* Paiements et reçus */
+.pay-list { list-style: none; padding: 0; margin: 0; }
+.pay-list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid #e7edf3; flex-wrap: wrap; }
+.pay-list li:last-child { border-bottom: 0; }
+.rc-open { margin: 0 !important; }
+.rc-open .btn-primary { padding: 8px 12px; font-size: .9rem; }
+.mono { font-family: ui-monospace, Menlo, Consolas, monospace; word-break: break-all; }
+.nc-v { word-break: break-word; }
+
+/* Estimation / étude vérifiée */
+.est-badge { margin-top: 14px; padding: 10px 12px; border-radius: 10px; background: #fff8e6; border: 1px solid #f3d58a; font-size: .9rem; line-height: 1.45; }
+.est-badge .eb-tag { display: inline-block; font-weight: 800; color: #8a5a00; margin-right: 4px; }
+.est-badge.verified { background: #e9f8f1; border-color: #9fdcc0; margin: 6px 0 10px; }
+.est-badge.verified .eb-tag { color: #0b7a50; }
+/* Comparaison de versions */
+.pj-cmp { margin: 10px 0; padding: 10px; border: 1px solid #d7e3ee; border-radius: 10px; background: #fbfdff; }
+.cmp-wrap { overflow-x: auto; }
+table.cmp { width: 100%; border-collapse: collapse; font-size: .88rem; margin: 6px 0 10px; }
+table.cmp th, table.cmp td { padding: 5px 6px; border-bottom: 1px solid #e7edf3; text-align: left; vertical-align: top; }
+table.cmp thead th { background: #eef3f8; }
+table.cmp tr.cmp-sec th { background: #f3f6f9; color: #1e3a5f; }
+table.cmp tr.diff td { background: #fff3c4; font-weight: 600; }

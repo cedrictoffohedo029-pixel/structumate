@@ -1010,15 +1010,15 @@
   }
   function pad2(n) { return (n < 10 ? "0" : "") + n; }
   function openNote(note) {
-    var now = new Date();
-    var ref = "SM-" + now.getFullYear() + pad2(now.getMonth() + 1) + pad2(now.getDate()) + "-" + pad2(now.getHours()) + pad2(now.getMinutes());
+    var now = note.at ? new Date(note.at) : new Date();
+    var ref = note.ref || ("SM-" + now.getFullYear() + pad2(now.getMonth() + 1) + pad2(now.getDate()) + "-" + pad2(now.getHours()) + pad2(now.getMinutes()));
     var dateTxt = now.toLocaleDateString(lang === "en" ? "en-GB" : "fr-FR");
     var h = '<div class="nc-toolbar"><button type="button" class="btn-primary" id="ncPrint">🖨️ ' + esc(nc("print")) + '</button><button type="button" class="btn-ghost" id="ncClose">' + esc(nc("close")) + "</button></div>";
     h += '<article class="nc-doc">';
     h += '<header class="nc-head"><div class="nc-brand"><img src="/logo.svg" alt="" width="34" height="34"><div><strong>StructuMate</strong><span>' + esc(lang === "en" ? "Civil engineering on Pi" : "Ingénierie civile sur Pi") + "</span></div></div>" +
       '<div class="nc-meta"><div><b>' + esc(nc("ref")) + " :</b> " + ref + "</div><div><b>" + esc(nc("date")) + " :</b> " + esc(dateTxt) + "</div></div></header>";
-    h += '<h1 class="nc-title">' + esc(nc("doc")) + " — " + esc(note.title) + "</h1>";
-    h += '<table class="nc-fields"><tr><th>' + esc(nc("project")) + '</th><td contenteditable="true" data-ph="' + esc(nc("project_ph")) + '"></td></tr>' +
+    h += '<h1 class="nc-title">' + esc(note.docLabel || nc("doc")) + " — " + esc(note.title) + "</h1>";
+    if (!note.receipt) h += '<table class="nc-fields"><tr><th>' + esc(nc("project")) + '</th><td contenteditable="true" data-ph="' + esc(nc("project_ph")) + '"></td></tr>' +
       "<tr><th>" + esc(nc("element")) + '</th><td contenteditable="true" data-ph="' + esc(nc("element_ph")) + '"></td></tr>' +
       "<tr><th>" + esc(nc("author")) + '</th><td contenteditable="true" data-ph="' + esc(nc("author_ph")) + '"></td></tr></table>';
     var num_ = 0;
@@ -1040,10 +1040,14 @@
       if (s.html) h += '<div class="nc-fig">' + s.html + "</div>";
       h += "</section>";
     });
+    if (note.receipt) {
+      h += '<p class="nc-warn">' + esc(note.warn) + "</p>";
+    } else {
     num_++;
     h += '<section class="nc-sec"><h2>' + num_ + ". " + esc(nc("s_warn")) + '</h2><p class="nc-warn">' + esc(note.warn || nc("warn")) + "</p>" +
       '<table class="nc-sign"><tr><th>' + esc(nc("sign_by")) + "</th><th>" + esc(nc("sign_date")) + "</th><th>" + esc(nc("sign_visa")) + "</th></tr>" +
       '<tr><td contenteditable="true"></td><td contenteditable="true"></td><td></td></tr></table></section>';
+    }
     h += '<footer class="nc-foot">StructuMate — ' + esc(location.host) + " — " + ref + "</footer></article>";
     var m = document.getElementById("ncModal");
     if (!m) { m = document.createElement("div"); m.id = "ncModal"; document.body.appendChild(m); }
@@ -2144,9 +2148,25 @@
       case "pavement": U = [L("Épaisseurs en cm, modules en MPa, trafic en poids lourds par jour et en essieux de 13 t.", "Thicknesses in cm, moduli in MPa, traffic in heavy vehicles per day and 13 t axles.")]; H = [L("Méthode LCPC-SETRA 1994 (Alizé) : modèle multicouche élastique de Burmister ; durée de vie et risque de calcul selon les données saisies.", "LCPC-SETRA 1994 method (Alizé): Burmister multilayer elastic model; design life and risk as entered."), L("Plate-forme : CBR = " + fmt(v("pvCbr"), 0) + " %.", "Subgrade: CBR = " + fmt(v("pvCbr"), 0) + " %.")]; M = [L("Matériaux courants en Afrique de l'Ouest : graveleux latéritique (fondation), grave concassée 0/31,5 (base), béton bitumineux 0/10 ou 0/14 (roulement).", "Common West African materials: lateritic gravel (subbase), 0/31.5 crushed stone (base), 0/10 or 0/14 asphalt concrete (wearing course)."), L("Graveleux latéritique : CBR ≥ 30 % en fondation, ≥ 80 % en base s'il est amélioré au ciment.", "Lateritic gravel: CBR ≥ 30 % for subbase, ≥ 80 % for base when cement-improved.")]; break;
       case "bridge": U = rcUnits.concat([L("Charges routières en tonnes (1 t = 9,81 kN).", "Traffic loads in tonnes (1 t = 9.81 kN).")]); H = [L("Charges du Fascicule 61 titre II ; BAEL 91 révisé 99 ; EN 1992-1-1 § 5.8 pour le second ordre des fûts.", "Fascicule 61 Title II loads; BAEL 91 revised 99; EN 1992-1-1 § 5.8 for second-order effects in columns."), L("Béton fc28 = " + fmt(v("brFc"), 0) + " MPa ; acier Fe E" + sv("brFe") + " ; enrobage " + fmt(v("brCv") * 100, 0) + " cm.", "Concrete fc28 = " + fmt(v("brFc"), 0) + " MPa; Fe E" + sv("brFe") + " steel; " + fmt(v("brCv") * 100, 0) + " cm cover.")]; M = [beton(400), barTable, tie]; break;
     }
+    var SCOPE = {
+      beam: L("Flexion simple à l'ELU (μ, α, As) et contraintes à l'ELS (σbc, σs selon la fissuration) ; effort tranchant (τu, armatures transversales) ; non-fragilité ; flèche ; armatures de peau pour h ≥ 50 cm ; poutre continue par le théorème des trois moments.", "Simple bending at ULS (μ, α, As) and SLS stresses (σbc, σs per cracking class); shear (τu, links); minimum steel; deflection; skin reinforcement for h ≥ 50 cm; continuous beams by the three-moment theorem."),
+      column: L("Compression centrée : élancement λ, coefficient α, section réduite Br, armatures minimales et maximales, cadres ; flexion composée pour le poteau fléchi.", "Axial compression: slenderness λ, factor α, reduced section Br, minimum and maximum steel, links; combined bending for columns with moments."),
+      slab: L("Dalle portant dans un ou deux sens (coefficients μx, μy), flexion ELU et ELS, effort tranchant sans armatures transversales, espacements maximaux, non-fragilité.", "One-way or two-way slab (μx, μy factors), ULS and SLS bending, shear without links, maximum spacing, minimum steel."),
+      footing: L("Contrainte sur le sol, méthode des bielles, armatures inférieures, hauteur utile et débords.", "Soil pressure, strut-and-tie method, bottom reinforcement, effective depth and overhangs."),
+      piles: L("Capacité portante (pointe et frottement, Fascicule 62 titre V), armatures longitudinales et cerces.", "Bearing capacity (tip and skin friction, Fascicule 62 Title V), longitudinal bars and hoops."),
+      stairs: L("Paillasse et palier en flexion simple ELU/ELS, armatures de répartition, effort tranchant.", "Waist slab and landing in simple bending at ULS/SLS, distribution steel, shear."),
+      spiral: L("Hélicoïde en flexion simple ELU/ELS, armatures principales et de répartition.", "Helicoid in simple bending at ULS/SLS, main and distribution steel."),
+      dalot: L("Portique fermé sous charges routières du Fascicule 61, flexion ELU/ELS en fissuration préjudiciable, effort tranchant, armatures minimales.", "Closed frame under Fascicule 61 traffic loads, ULS/SLS bending with harmful cracking, shear, minimum steel."),
+      bridge: L("Tablier (Guyon-Massonnet), poutres en T, hourdis ; pile (chevêtre, fûts au second ordre, semelle) ; culée (stabilité, voile, semelle, garde-grève, frettage, murs en retour, dalle de transition).", "Deck (Guyon-Massonnet), T-girders, deck slab; pier (cap, columns with second order, footing); abutment (stability, wall, footing, ballast wall, bursting, wing walls, approach slab).")
+    };
+    var QTY_KINDS = { concrete: 1, masonry: 1, steel: 1, geometry: 1, plaster: 1, tiling: 1, pavement: 1 };
+    if (SCOPE[kind]) H.push(L("Portée BAEL 91 : ", "BAEL 91 scope: ") + SCOPE[kind]);
     if (!U.length && !H.length && !M.length) return "";
+    var badge = '<div class="est-badge"><span class="eb-tag">⚡ ' + esc(QTY_KINDS[kind] ? L("Estimation instantanée", "Instant estimate") : L("Calcul instantané BAEL 91", "Instant BAEL 91 design")) + "</span> " +
+      esc(L("Résultat calculé automatiquement par StructuMate à partir de vos données. Pour une étude complète vérifiée et signée par l'ingénieur (note de calcul et plans visés), utilisez « Demander une étude ».",
+        "Result computed automatically by StructuMate from your inputs. For a complete study reviewed and signed by the engineer (stamped calculation note and drawings), use “Request a study”.")) + "</div>";
     function sec(title, arr) { return arr.length ? "<h4>" + esc(title) + "</h4><ul>" + arr.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul>" : ""; }
-    return '<details class="hyp" open><summary>📐 ' + esc(L("Hypothèses, unités et matériaux locaux", "Assumptions, units and local materials")) + "</summary>" +
+    return badge + '<details class="hyp" open><summary>📐 ' + esc(L("Hypothèses, unités et matériaux locaux", "Assumptions, units and local materials")) + "</summary>" +
       sec(L("Unités", "Units"), U) + sec(L("Hypothèses de calcul", "Design assumptions"), H) + sec(L("Matériaux et formats locaux", "Local materials and sizes"), M) + "</details>";
   }
 
@@ -2168,10 +2188,17 @@
     if (!card) return out;
     var h2 = card.querySelector("h2");
     out.__title = h2 ? h2.textContent.trim().slice(0, 120) : k;
+    var labels = {};
     card.querySelectorAll("input[id], select[id], textarea[id]").forEach(function (e) {
       if (e.closest(".result") || e.type === "file" || !/^[A-Za-z0-9_]{1,40}$/.test(e.id)) return;
       out[e.id] = e.type === "checkbox" ? e.checked : String(e.value).slice(0, 200);
+      var lab = e.closest("label") || card.querySelector('label[for="' + e.id + '"]'), txt = "";
+      if (lab) lab.childNodes.forEach(function (n) { if (n.nodeType === 3) txt += n.textContent; });
+      txt = txt.trim();
+      if (txt) labels[e.id] = txt.slice(0, 80);
+      if (e.tagName === "SELECT" && e.selectedIndex >= 0) out[e.id + "__t"] = e.options[e.selectedIndex].text.slice(0, 200);
     });
+    out.__labels = labels;
     return out;
   }
   function captureSummary(k) {
@@ -2254,7 +2281,7 @@
   function applyPendingLoad() {
     if (!pendingLoad) return;
     var it = pendingLoad; pendingLoad = null;
-    var inp = it.inputs || {}, ids = Object.keys(inp).filter(function (id) { return id !== "__title" && document.getElementById(id); });
+    var inp = it.inputs || {}, ids = Object.keys(inp).filter(function (id) { return id.indexOf("__") === -1 && document.getElementById(id); });
     function setAll(onlySelects) {
       ids.forEach(function (id) {
         var e = document.getElementById(id);
@@ -2284,6 +2311,23 @@
     ["adhesive_kg", "pj_q_adhesive", function (v) { return fmt(v, 0) + " kg (" + Math.ceil(v / 25) + " × 25 kg)"; }],
     ["grout_kg", "pj_q_grout", function (v) { return fmt(v, 1) + " kg"; }]
   ];
+  function compareTable(v, cur) {
+    var labels = Object.assign({}, (v.inputs && v.inputs.__labels) || {}, (cur.inputs && cur.inputs.__labels) || {});
+    function val(inp, id) { if (!inp) return "—"; var x = inp[id + "__t"] !== undefined ? inp[id + "__t"] : inp[id]; if (x === undefined) return "—"; if (x === true) return "✓"; if (x === false) return "✗"; return String(x); }
+    var rows = [], ndiff = 0;
+    var ids = Object.keys(Object.assign({}, v.inputs || {}, cur.inputs || {})).filter(function (id) { return id.indexOf("__") === -1 && labels[id]; });
+    ids.forEach(function (id) { var a = val(v.inputs, id), b = val(cur.inputs, id); if (a !== b) ndiff++; rows.push([labels[id], a, b, a !== b]); });
+    var res = [], mapA = {}; (v.summary || []).forEach(function (r) { mapA[r[0]] = r[1]; });
+    var seen = {};
+    (cur.summary || []).forEach(function (r) { seen[r[0]] = 1; var a = mapA[r[0]] === undefined ? "—" : mapA[r[0]]; if (a !== r[1]) ndiff++; res.push([r[0], a, r[1], a !== r[1]]); });
+    (v.summary || []).forEach(function (r) { if (!seen[r[0]]) { ndiff++; res.push([r[0], r[1], "—", true]); } });
+    function tbl(title, arr) {
+      if (!arr.length) return "";
+      return '<tr class="cmp-sec"><th colspan="3">' + esc(title) + "</th></tr>" + arr.map(function (r) { return "<tr" + (r[3] ? ' class="diff"' : "") + "><td>" + esc(r[0]) + "</td><td>" + esc(r[1]) + "</td><td>" + esc(r[2]) + "</td></tr>"; }).join("");
+    }
+    return '<p class="small">' + esc(t("cmp_n", { n: ndiff })) + '</p><div class="cmp-wrap"><table class="cmp"><thead><tr><th></th><th>' + esc(fmtDate(v.at)) + "</th><th>" + esc(t("cmp_current")) + "</th></tr></thead><tbody>" +
+      tbl(t("cmp_inputs"), rows) + tbl(t("cmp_results"), res) + "</tbody></table></div>";
+  }
   function viewProjects(el) {
     el.innerHTML = "<h1>" + esc(t("pj_title")) + '</h1><p class="lead">' + esc(t("pj_lead")) + '</p><div id="pjBox"></div>';
     var box = el.querySelector("#pjBox");
@@ -2330,7 +2374,9 @@
           (hist.length ? '<details class="pj-hist"><summary>🕓 ' + esc(t("pj_history", { n: hist.length })) + "</summary>" + hist.slice().reverse().map(function (v) {
             return '<div class="pj-ver"><p class="small"><b>' + esc(fmtDate(v.at)) + "</b> — " + esc(v.label || "") + "</p>" + resultTable((v.summary || []).slice(0, 8)) + "</div>";
           }).join("") + "</details>" : "") +
-          '<div class="pj-actions"><button type="button" class="btn-primary" data-load="' + it.id + '">✏️ ' + esc(t("pj_load")) + '</button><button type="button" class="btn-secondary" data-req-item="' + it.id + '">📨 ' + esc(t("est_request")) + '</button><button type="button" class="btn-secondary" data-del="' + it.id + '">🗑️ ' + esc(t("pj_del_item")) + "</button></div></div>";
+          (hist.length ? '<div class="pj-cmp" data-cmp-box="' + it.id + '" hidden></div>' : "") +
+          '<div class="pj-actions"><button type="button" class="btn-primary" data-load="' + it.id + '">✏️ ' + esc(t("pj_load")) + "</button>" +
+          (hist.length ? '<button type="button" class="btn-secondary" data-cmp="' + it.id + '">⇄ ' + esc(t("cmp_btn")) + "</button>" : "") + '<button type="button" class="btn-secondary" data-req-item="' + it.id + '">📨 ' + esc(t("est_request")) + '</button><button type="button" class="btn-secondary" data-del="' + it.id + '">🗑️ ' + esc(t("pj_del_item")) + "</button></div></div>";
       }).join("");
       box.innerHTML = h;
       box.querySelector("#pjRen").onclick = function () { var b = box.querySelector("#pjRenBox"); b.style.display = b.style.display === "none" ? "" : "none"; };
@@ -2347,6 +2393,28 @@
           editing = { kind: it.kind, itemId: it.id, projectId: p.id, projectName: p.name, label: it.label };
           pendingLoad = it;
           window.location.hash = "#/calc";
+        };
+      });
+      box.querySelectorAll("[data-cmp]").forEach(function (b) {
+        b.onclick = function () {
+          var it = items.filter(function (x) { return x.id === b.getAttribute("data-cmp"); })[0], panel = box.querySelector('[data-cmp-box="' + it.id + '"]');
+          if (!panel.hidden) { panel.hidden = true; return; }
+          panel.hidden = false;
+          var hist = it.history || [];
+          function draw(vi) {
+            var v = hist[vi];
+            panel.innerHTML = '<label for="cmpSel' + it.id + '">' + esc(t("cmp_with")) + '<select id="cmpSel' + it.id + '">' + hist.map(function (h, i) { return '<option value="' + i + '"' + (i === vi ? " selected" : "") + ">" + esc(fmtDate(h.at)) + " – " + esc(h.label || "") + "</option>"; }).slice().reverse().join("") + "</select></label>" +
+              compareTable(v, it) +
+              (v.inputs ? '<button type="button" class="btn-secondary" data-reopen="' + vi + '">↩️ ' + esc(t("cmp_reopen")) + "</button>" : '<p class="small">' + esc(t("cmp_no_inputs")) + "</p>");
+            panel.querySelector("select").onchange = function () { draw(Number(this.value)); };
+            var ro = panel.querySelector("[data-reopen]");
+            if (ro) ro.onclick = function () {
+              editing = { kind: it.kind, itemId: it.id, projectId: p.id, projectName: p.name, label: it.label };
+              pendingLoad = { kind: it.kind, inputs: v.inputs, label: it.label + " (" + fmtDate(v.at) + ")" };
+              window.location.hash = "#/calc";
+            };
+          }
+          draw(hist.length - 1);
         };
       });
       box.querySelectorAll("[data-req-item]").forEach(function (b) {
@@ -3554,6 +3622,38 @@
   }
 
   // ----- Mes demandes -----
+  // ----- Reçu de paiement en Pi -----
+  function receiptRef(p) { var dt = new Date(p.created_at); return "SM-R-" + dt.getFullYear() + pad2(dt.getMonth() + 1) + pad2(dt.getDate()) + "-" + String(p.id || p.pi_payment_id || "").replace(/-/g, "").slice(0, 8).toUpperCase(); }
+  function receiptButton(r, p, paidSoFar) {
+    var en = lang === "en", total = Number(r.quote_amount) || 0, ref = receiptRef(p);
+    var dt = new Date(p.created_at), when = dt.toLocaleString(en ? "en-GB" : "fr-FR", { dateStyle: "long", timeStyle: "short" });
+    var note = {
+      receipt: true, ref: ref, at: p.created_at, docLabel: t("rc_doc"), title: ref,
+      sections: [
+        { h: t("rc_payment"), rows: [
+          [t("rc_date"), "", when],
+          [t("rc_type"), "", t("pay_memo_" + p.kind)],
+          [t("rc_amount"), "", fmt(p.amount) + " π"],
+          [t("rc_method"), "", t("rc_method_v")],
+          [t("rc_status"), "", t("rc_status_v")]] },
+        { h: t("rc_request"), rows: [
+          [t("rc_req_title"), "", r.title],
+          [t("rc_req_ref"), "", "#" + String(r.id).slice(0, 8).toUpperCase()],
+          [t("rc_service"), "", t("s_" + r.service + "_t")],
+          [t("rc_client"), "", "@" + r.username],
+          [t("rc_payee"), "", t("rc_payee_v")],
+          [t("rc_total"), "", fmt(total) + " π"],
+          [t("rc_paid"), "", fmt(paidSoFar) + " π"],
+          [t("rc_left"), "", fmt(Math.max(0, total - paidSoFar)) + " π"]] },
+        { h: t("rc_chain"), rows: [
+          [t("rc_pi_id"), "", p.pi_payment_id || "—"],
+          [t("rc_txid"), "", p.txid || "—"]] }
+      ],
+      warn: t("rc_foot")
+    };
+    return noteButton(note).replace('class="nc-open"', 'class="nc-open rc-open"').replace("📄 " + esc(nc("open")), "🧾 " + esc(t("rc_btn")));
+  }
+
   // ----- Frise d'avancement d'une demande -----
   var ST_ORDER = ["new", "quoted", "deposit_paid", "milestone_due", "milestone_paid", "delivered", "completed"];
   function reqSteps(r, payments, files) {
@@ -3717,6 +3817,7 @@
     html += "</div>";
 
     html += '<div class="card" style="margin-top:14px"><h3>📐 ' + esc(t("d_deliverables")) + "</h3>";
+    if (deliverables.length) html += '<div class="est-badge verified"><span class="eb-tag">✅ ' + esc(t("ver_tag")) + "</span> " + esc(t("ver_txt")) + "</div>";
     if (!deliverables.length) {
       html += '<p class="small">' + esc(t("d_no_deliverables")) + "</p>";
     } else if (unlocked) {
@@ -3728,12 +3829,15 @@
     }
     html += "</div>";
 
-    // Paiements
+    // Paiements et reçus
     if (d.payments.length) {
-      html += '<div class="card" style="margin-top:14px"><h3>🧾 ' + esc(t("d_payments")) + "</h3><ul>" +
+      var paidSoFar = 0;
+      html += '<div class="card" style="margin-top:14px"><h3>🧾 ' + esc(t("d_payments")) + '</h3><ul class="pay-list">' +
         d.payments.map(function (p) {
-          return "<li>" + esc(t("pay_memo_" + p.kind)) + " – " + esc(fmt(p.amount)) + " π – " + esc(t("pst_" + p.status)) +
-            (p.txid ? ' <span class="small">(tx ' + esc(p.txid.slice(0, 10)) + "…)</span>" : "") + "</li>";
+          var rc = "";
+          if (p.status === "completed") { paidSoFar += Number(p.amount) || 0; rc = receiptButton(r, p, paidSoFar); }
+          return "<li><div>" + esc(t("pay_memo_" + p.kind)) + " – <b>" + esc(fmt(p.amount)) + " π</b> – " + esc(t("pst_" + p.status)) +
+            ' <span class="small">· ' + esc(fmtDate(p.created_at)) + "</span>" + (p.txid ? '<div class="small mono">tx ' + esc(p.txid.slice(0, 16)) + "…</div>" : "") + "</div>" + rc + "</li>";
         }).join("") + "</ul></div>";
     }
 

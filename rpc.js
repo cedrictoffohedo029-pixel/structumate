@@ -203,6 +203,12 @@ function cleanInputs(o) {
   const keys = Object.keys(o);
   if (keys.length > 120) throw httpErr(400, "too_long");
   keys.forEach((k) => {
+    if (k === "__labels") {
+      const lab = o[k], m = {};
+      if (lab && typeof lab === "object" && !Array.isArray(lab)) Object.keys(lab).slice(0, 120).forEach((id) => { if (/^[A-Za-z0-9_]{1,40}$/.test(id)) m[id] = String(lab[id]).trim().slice(0, 80); });
+      out.__labels = m;
+      return;
+    }
     if (!/^[A-Za-z0-9_]{1,40}$/.test(k)) throw httpErr(400, "invalid_input");
     const v = o[k];
     if (typeof v === "boolean") out[k] = v;
@@ -284,7 +290,7 @@ const actions = {
     const req = await loadRequest(p.id);
     if (!canSee(user, req)) throw httpErr(403, "forbidden");
     const files = await db("GET", "files?select=id,kind,name,size,created_at&request_id=eq." + req.id + "&order=created_at.asc");
-    const payments = await db("GET", "payments?select=kind,amount,status,txid,created_at&request_id=eq." + req.id + "&order=created_at.asc");
+    const payments = await db("GET", "payments?select=id,pi_payment_id,kind,amount,status,txid,created_at&request_id=eq." + req.id + "&order=created_at.asc");
     const reviews = await db("GET", "reviews?select=rating,comment&request_id=eq." + req.id);
     return {
       request: withAmounts(req),
@@ -495,7 +501,7 @@ const actions = {
       const rows = await db("GET", "project_items?select=*&id=eq." + uuid(p.itemId));
       const it = rows && rows[0];
       if (!it || it.user_uid !== user.uid || it.project_id !== pr.id) throw httpErr(404, "not_found");
-      const history = (Array.isArray(it.history) ? it.history : []).concat([{ at: it.updated_at || it.created_at, label: it.label, summary: it.summary, qty: it.qty }]).slice(-20);
+      const history = (Array.isArray(it.history) ? it.history : []).concat([{ at: it.updated_at || it.created_at, label: it.label, summary: it.summary, qty: it.qty, inputs: it.inputs }]).slice(-20);
       fields.history = history;
       row = (await db("PATCH", "project_items?id=eq." + it.id, fields))[0];
     } else {
