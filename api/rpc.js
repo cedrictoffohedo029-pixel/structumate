@@ -185,6 +185,57 @@ async function completePayment(user, paymentId, txid) {
   return { ok: true };
 }
 
+
+// ---------- projets (chantiers) ----------
+const ITEM_KINDS = ["c", "m", "s", "g", "st", "sp", "fd", "bm", "co", "sl", "pi", "br", "dl", "pv", "pl", "ti"];
+const MAX_PROJECTS = 50;
+const MAX_ITEMS = 200;
+async function loadProject(user, id) {
+  const rows = await db("GET", "projects?select=*&id=eq." + uuid(id));
+  const pr = rows && rows[0];
+  if (!pr) throw httpErr(404, "not_found");
+  if (pr.user_uid !== user.uid) throw httpErr(403, "forbidden");
+  return pr;
+}
+function cleanInputs(o) {
+  if (!o || typeof o !== "object" || Array.isArray(o)) throw httpErr(400, "invalid_input");
+  const out = {};
+  const keys = Object.keys(o);
+  if (keys.length > 120) throw httpErr(400, "too_long");
+  keys.forEach((k) => {
+    if (k === "__labels") {
+      const lab = o[k], m = {};
+      if (lab && typeof lab === "object" && !Array.isArray(lab)) Object.keys(lab).slice(0, 120).forEach((id) => { if (/^[A-Za-z0-9_]{1,40}$/.test(id)) m[id] = String(lab[id]).trim().slice(0, 80); });
+      out.__labels = m;
+      return;
+    }
+    if (!/^[A-Za-z0-9_]{1,40}$/.test(k)) throw httpErr(400, "invalid_input");
+    const v = o[k];
+    if (typeof v === "boolean") out[k] = v;
+    else out[k] = str(String(v === null || v === undefined ? "" : v), 200, false);
+  });
+  return out;
+}
+function cleanSummary(a) {
+  if (!Array.isArray(a) || a.length > 80) throw httpErr(400, "invalid_input");
+  return a.map((r) => {
+    if (!Array.isArray(r) || r.length !== 2) throw httpErr(400, "invalid_input");
+    return [str(String(r[0]), 160, false), str(String(r[1]), 240, false)];
+  });
+}
+function cleanQty(o) {
+  const out = {};
+  if (!o || typeof o !== "object" || Array.isArray(o)) return out;
+  Object.keys(o).slice(0, 20).forEach((k) => {
+    const v = Number(o[k]);
+    if (/^[A-Za-z0-9_]{1,30}$/.test(k) && isFinite(v) && v >= 0 && v < 1e9) out[k] = Math.round(v * 1000) / 1000;
+  });
+  return out;
+}
+async function touchProject(id) {
+  await db("PATCH", "projects?id=eq." + uuid(id), { updated_at: new Date().toISOString() });
+}
+
 // ---------- actions ----------
 const actions = {
   // Public : derniers avis (nom d'utilisateur masqué)
@@ -213,6 +264,19 @@ const actions = {
       description: str(p.description, 4000, true),
       location: str(p.location, 120, false) || null
     };
+    // Lien vers un projet et estimation d'origine (colonnes ajoutées par supabase-update-v4.sql)
+    if (p.projectId) row.project_id = (await loadProject(user, p.projectId)).id;
+    if (p.estimate && typeof p.estimate === "object") {
+      const e = p.estimate;
+      const kind = str(e.kind, 4, false);
+      row.estimate = {
+        kind: ITEM_KINDS.indexOf(kind) !== -1 ? kind : null,
+        title: str(e.title, 120, false),
+        label: str(e.label, 120, false),
+        itemId: e.itemId && UUID.test(String(e.itemId)) ? String(e.itemId) : null,
+        summary: cleanSummary(e.summary || [])
+      };
+    }
     const rows = await db("POST", "requests", row);
     return withAmounts(rows[0]);
   },
@@ -226,7 +290,7 @@ const actions = {
     const req = await loadRequest(p.id);
     if (!canSee(user, req)) throw httpErr(403, "forbidden");
     const files = await db("GET", "files?select=id,kind,name,size,created_at&request_id=eq." + req.id + "&order=created_at.asc");
-    const payments = await db("GET", "payments?select=kind,amount,status,txid,created_at&request_id=eq." + req.id + "&order=created_at.asc");
+    const payments = await db("GET", "payments?select=id,pi_payment_id,kind,amount,status,txid,created_at&request_id=eq." + req.id + "&order=created_at.asc");
     const reviews = await db("GET", "reviews?select=rating,comment&request_id=eq." + req.id);
     return {
       request: withAmounts(req),
@@ -372,6 +436,92 @@ const actions = {
     return { ok: true, cancelled: true };
   },
 
+
+  // ----- projets -----
+  async myProjects(user) {
+    const projects = await db("GET", "projects?select=*&user_uid=eq." + enc(user.uid) + "&order=updated_at.desc&limit=" + MAX_PROJECTS);
+    const items = await db("GET", "project_items?select=project_id&user_uid=eq." + enc(user.uid) + "&limit=5000");
+    const count = {};
+    items.forEach((i) => { count[i.project_id] = (count[i.project_id] || 0) + 1; });
+    return projects.map((p) => Object.assign({}, p, { items: count[p.id] || 0 }));
+  },
+
+  async createProject(user, p) {
+    const existing = await db("GET", "projects?select=id&user_uid=eq." + enc(user.uid) + "&limit=" + (MAX_PROJECTS + 1));
+    if (existing.length >= MAX_PROJECTS) throw httpErr(400, "too_many");
+    const rows = await db("POST", "projects", {
+      user_uid: user.uid,
+      username: user.username,
+      name: str(p.name, 120, true),
+      location: str(p.location, 120, false) || null
+    });
+    return rows[0];
+  },
+
+  async updateProject(user, p) {
+    const pr = await loadProject(user, p.id);
+    const rows = await db("PATCH", "projects?id=eq." + pr.id, {
+      name: str(p.name, 120, true),
+      location: str(p.location, 120, false) || null,
+      updated_at: new Date().toISOString()
+    });
+    return rows[0];
+  },
+
+  async deleteProject(user, p) {
+    const pr = await loadProject(user, p.id);
+    await db("DELETE", "project_items?project_id=eq." + pr.id);
+    await db("DELETE", "projects?id=eq." + pr.id);
+    return { ok: true };
+  },
+
+  async getProject(user, p) {
+    const pr = await loadProject(user, p.id);
+    const items = await db("GET", "project_items?select=*&project_id=eq." + pr.id + "&order=updated_at.desc&limit=" + MAX_ITEMS);
+    let requests = [];
+    try {
+      requests = (await db("GET", "requests?select=*&project_id=eq." + pr.id + "&order=created_at.desc&limit=50")).map(withAmounts);
+    } catch (e) { requests = []; }
+    return { project: pr, items, requests };
+  },
+
+  async saveItem(user, p) {
+    const pr = await loadProject(user, p.projectId);
+    const kind = str(p.kind, 4, true);
+    if (ITEM_KINDS.indexOf(kind) === -1) throw httpErr(400, "invalid_input");
+    const fields = {
+      label: str(p.label, 120, true),
+      inputs: cleanInputs(p.inputs),
+      summary: cleanSummary(p.summary),
+      qty: cleanQty(p.qty),
+      updated_at: new Date().toISOString()
+    };
+    let row;
+    if (p.itemId) {
+      const rows = await db("GET", "project_items?select=*&id=eq." + uuid(p.itemId));
+      const it = rows && rows[0];
+      if (!it || it.user_uid !== user.uid || it.project_id !== pr.id) throw httpErr(404, "not_found");
+      const history = (Array.isArray(it.history) ? it.history : []).concat([{ at: it.updated_at || it.created_at, label: it.label, summary: it.summary, qty: it.qty, inputs: it.inputs }]).slice(-20);
+      fields.history = history;
+      row = (await db("PATCH", "project_items?id=eq." + it.id, fields))[0];
+    } else {
+      const n = await db("GET", "project_items?select=id&project_id=eq." + pr.id + "&limit=" + (MAX_ITEMS + 1));
+      if (n.length >= MAX_ITEMS) throw httpErr(400, "too_many");
+      row = (await db("POST", "project_items", Object.assign({ project_id: pr.id, user_uid: user.uid, kind, history: [] }, fields)))[0];
+    }
+    await touchProject(pr.id);
+    return row;
+  },
+
+  async deleteItem(user, p) {
+    const rows = await db("GET", "project_items?select=*&id=eq." + uuid(p.id));
+    const it = rows && rows[0];
+    if (!it || it.user_uid !== user.uid) throw httpErr(404, "not_found");
+    await db("DELETE", "project_items?id=eq." + it.id);
+    await touchProject(it.project_id);
+    return { ok: true };
+  },
+
   // ----- espace ingénieur -----
   async adminList(user) {
     if (!isAdmin(user)) throw httpErr(403, "forbidden");
@@ -402,6 +552,12 @@ const actions = {
     };
     // colonne ajoutée par supabase-update-v3.sql : envoyée seulement si utilisée (ou pour la remettre à 0)
     if (mPct > 0 || milestonePct(req) > 0) fields.milestone_pct = mPct;
+    // offre détaillée : délai et périmètre (colonnes ajoutées par supabase-update-v5.sql)
+    const days = Math.round(Number(p.days) || 0);
+    if (!(days >= 0 && days <= 365)) throw httpErr(400, "invalid_days");
+    const scope = str(p.scope, 2000, false);
+    if (days > 0 || req.quote_days) fields.quote_days = days > 0 ? days : null;
+    if (scope || req.quote_scope) fields.quote_scope = scope || null;
     const updated = await setRequest(req.id, fields);
     return withAmounts(updated);
   },
